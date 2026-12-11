@@ -1,0 +1,283 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ExternalLink, FileSpreadsheet, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { useLanguage } from '@/components/language-provider'
+import { fetchJson } from '@/lib/api-client'
+import { setNotificationBadgeCount } from '@/lib/app-badge'
+import { type FeedbackStatus } from '@/lib/feedback-apps'
+import { cn } from '@/lib/utils'
+import { daysBetween, todayVN } from '@/lib/week'
+
+type SmartsheetNotification = {
+  id: string
+  appId: string
+  app: string
+  appCode: string
+  country: string
+  rowId: number
+  title: string
+  notes: string
+  status: string
+  stage: FeedbackStatus
+  submittedBy: string
+  date: string | null
+  link: string
+}
+
+function relativeDate(ymd: string | null, vi: boolean): string | null {
+  if (!ymd) return null
+  const days = Math.max(0, daysBetween(ymd, todayVN()))
+  if (days === 0) return vi ? 'Hôm nay' : 'Today'
+  return vi ? `${days} ngày trước` : `${days} ${days === 1 ? 'day' : 'days'} ago`
+}
+
+const SEEN_KEY = 'smartsheet-feedback-seen'
+
+const seenId = (item: Pick<SmartsheetNotification, 'appId' | 'rowId'>) => `${item.appId}:${item.rowId}`
+
+function readSeen(): Set<string> {
+  const raw = window.localStorage.getItem(SEEN_KEY)
+  if (!raw) return new Set()
+  const value: unknown = JSON.parse(raw)
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error('Invalid notification read state')
+  }
+  return new Set(value)
+}
+
+export function SmartsheetNotifications() {
+  const { lang } = useLanguage()
+  const vi = lang === 'vi'
+  const [open, setOpen] = useState(false)
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [configured, setConfigured] = useState(true)
+  const [items, setItems] = useState<SmartsheetNotification[]>([])
+  const [seen, setSeen] = useState<Set<string>>(new Set())
+  const [seenReady, setSeenReady] = useState(false)
+  const [storageError, setStorageError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    const syncSeen = () => {
+      try {
+        const saved = readSeen()
+        if (alive) { setSeen(saved); setStorageError(false); setSeenReady(true) }
+      } catch {
+        if (alive) { setStorageError(true); setSeenReady(false) }
+      }
+    }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SEEN_KEY || event.key === null) syncSeen()
+    }
+    queueMicrotask(syncSeen)
+    window.addEventListener('storage', onStorage)
+    return () => { alive = false; window.removeEventListener('storage', onStorage) }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    const load = async () => {
+      try {
+        const data = await fetchJson<{ configured: boolean; notifications: SmartsheetNotification[] }>('/api/feedback/notifications')
+        if (alive) {
+          setConfigured(data.configured !== false)
+          setItems(data.notifications ?? [])
+          setError(null)
+        }
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : 'Smartsheet error')
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+    void load()
+    const timer = window.setInterval(load, 60_000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+
+  const visibleItems = useMemo(
+    () => (unreadOnly ? items.filter((item) => seenReady && !seen.has(seenId(item))) : items),
+    [items, seen, seenReady, unreadOnly],
+  )
+
+  const markRead = (targets: SmartsheetNotification[]) => {
+    if (!seenReady) return
+    try {
+      const nextSeen = readSeen()
+      targets.forEach((item) => nextSeen.add(seenId(item)))
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
+      setSeen(nextSeen)
+    } catch {
+      setStorageError(true)
+      setSeenReady(false)
+      toast.error(vi ? 'Không thể lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to save read state in the browser.')
+    }
+  }
+
+  const unread = seenReady ? items.filter((item) => !seen.has(seenId(item))).length : 0
+  const label = vi ? 'Thông báo Smartsheet' : 'Smartsheet notifications'
+
+  useEffect(() => {
+    setNotificationBadgeCount('smartsheet', unread)
+  }, [unread])
+
+  useEffect(() => {
+    return () => {
+      setNotificationBadgeCount('smartsheet', 0)
+    }
+  }, [])
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        title={label}
+        aria-label={unread ? `${label}: ${unread} ${vi ? 'chưa đọc' : 'unread'}` : label}
+        aria-expanded={open}
+        className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <FileSpreadsheet className={cn('h-4 w-4', unread > 0 && 'text-emerald-600 dark:text-emerald-400')} />
+        )}
+        {unread > 0 && (
+          <span className="absolute -right-1 -top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-none text-destructive-foreground">
+            {unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
+          <div className="border-b px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-semibold">{vi ? 'Thông báo Smartsheet' : 'Smartsheet notifications'}</div>
+              <button
+                type="button"
+                onClick={() => markRead(items)}
+                disabled={!seenReady || unread === 0}
+                className="text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+              >
+                {vi ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
+              </button>
+            </div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {vi ? 'Feedback mới trong 30 ngày qua' : 'New feedback in the last 30 days'}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-pressed={unreadOnly}
+                onClick={() => setUnreadOnly((current) => !current)}
+                disabled={!seenReady}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  unreadOnly
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${unreadOnly ? 'bg-primary' : 'bg-muted-foreground/50'}`} />
+                {vi ? 'Chỉ chưa đọc' : 'Unread only'}
+              </button>
+              <span className="text-[11px] text-muted-foreground">
+                {vi ? `${visibleItems.length} thông báo` : `${visibleItems.length} ${visibleItems.length === 1 ? 'notification' : 'notifications'}`}
+              </span>
+            </div>
+          </div>
+          {error && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{error}</div>}
+          {storageError && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{vi ? 'Không thể đọc hoặc lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to read or save read state in the browser.'}</div>}
+          <div className="max-h-[420px] overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {vi ? 'Đang tải...' : 'Loading...'}
+              </div>
+            ) : !configured ? (
+              <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <p>{vi ? 'Chưa cấu hình Smartsheet token.' : 'Smartsheet token is not configured.'}</p>
+                <Link href="/settings" onClick={() => setOpen(false)} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
+                  {vi ? 'Mở trang Cài đặt' : 'Open Settings'}
+                </Link>
+              </div>
+            ) : visibleItems.length === 0 && !error ? (
+              <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                {unreadOnly && items.length > 0
+                  ? (vi ? 'Không có thông báo chưa đọc.' : 'No unread notifications.')
+                  : (vi ? 'Chưa có feedback mới trong 30 ngày qua.' : 'No new feedback in the last 30 days.')}
+              </div>
+            ) : visibleItems.map((item) => {
+              const isUnread = seenReady && !seen.has(seenId(item))
+              const href = item.link || '/feedback'
+              const isExternal = /^https?:\/\//i.test(href)
+              const country = item.country && item.country !== '---' ? item.country : ''
+              const appCode = item.appCode || item.app
+              const headerTitle = [appCode, country, item.title].filter(Boolean).join(' ')
+              const detail = item.notes.trim()
+              const elapsed = relativeDate(item.date, vi)
+              return (
+                <a
+                  key={seenId(item)}
+                  href={href}
+                  target={isExternal ? '_blank' : undefined}
+                  rel={isExternal ? 'noopener noreferrer' : undefined}
+                  onClick={() => { markRead([item]); setOpen(false) }}
+                  className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
+                >
+                  <div className={`mt-1 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-emerald-500' : 'bg-transparent'}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5 font-medium" title={headerTitle}>
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                          {appCode}
+                        </span>
+                        {country && (
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {country}
+                          </span>
+                        )}
+                        <span className="min-w-0 truncate">{item.title || item.id}</span>
+                      </div>
+                      <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    </div>
+                    {detail && (
+                      <div className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                        {detail}
+                      </div>
+                    )}
+                    {(item.submittedBy || elapsed) && (
+                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        {item.submittedBy && (
+                          <span className="min-w-0 truncate font-medium text-foreground/80" title={item.submittedBy}>
+                            {item.submittedBy}
+                          </span>
+                        )}
+                        {item.submittedBy && elapsed && <span className="shrink-0">-</span>}
+                        {elapsed && <span className="shrink-0">{elapsed}</span>}
+                      </div>
+                    )}
+                  </div>
+                </a>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

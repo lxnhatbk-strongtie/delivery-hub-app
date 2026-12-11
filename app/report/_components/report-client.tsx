@@ -1,0 +1,318 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, ChevronsUpDown, Search } from 'lucide-react'
+import { toast } from 'sonner'
+import { PageHeader } from '@/components/layouts/page-header'
+import { Button } from '@/components/ui/button'
+import { RefreshButton } from '@/components/refresh-button'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { LoadingState, StatusMessage } from '@/components/status-message'
+import { useLanguage } from '@/components/language-provider'
+import { fetchJson, Project, Settings } from '@/lib/api-client'
+import { cn } from '@/lib/utils'
+import { addDays, fmtVN, isoWeek, parseYmd, todayVN, toYmd, weekStart } from '@/lib/week'
+import { ReportView, Report } from './report-view'
+import type { IssueRowData } from '@/components/issue-table'
+import { updateReportIssue } from './report-status-update'
+import { ReleasePair, ReleasePicker, loadProjectVersions, pickDefault } from './release-picker'
+
+export type Mode = 'week' | 'month' | 'release'
+const RELEASE_SELECTION_KEY = 'jira-release-report-selection'
+
+function monthStart(ymd: string): string {
+  const d = parseYmd(ymd) ?? new Date()
+  return toYmd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)))
+}
+function shiftMonth(ymd: string, n: number): string {
+  const d = parseYmd(ymd) ?? new Date()
+  return toYmd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1)))
+}
+
+export function ReportClient({ initialProjects, initialStart, initialMode, initialReleases }: { initialProjects: string[]; initialStart: string | null; initialMode: Mode; initialReleases: ReleasePair[] }) {
+  const { lang } = useLanguage()
+  const vi = lang === 'vi'
+  const [projects, setProjects] = useState<Project[]>([])
+  const [selected, setSelected] = useState<string[]>(initialProjects)
+  const [mode, setMode] = useState<Mode>(initialMode)
+  const [start, setStart] = useState<string | null>(null)
+  const [pairs, setPairs] = useState<ReleasePair[]>(initialReleases)
+  const [report, setReport] = useState<Report | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [setupError, setSetupError] = useState<unknown>(null)
+  const [pickerQuery, setPickerQuery] = useState('')
+  const [selectionReady, setSelectionReady] = useState(false)
+  const selectionEdited = useRef(false)
+  const storageAvailable = useRef(true)
+  const statusTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+
+  useEffect(() => {
+    const timers = statusTimers.current
+    return () => { timers.forEach(clearTimeout); timers.clear() }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => {
+      if (!alive) return
+      let restored = false
+      try {
+        const saved = sessionStorage.getItem(RELEASE_SELECTION_KEY)
+        if (saved !== null && initialProjects.length === 0 && initialReleases.length === 0) {
+          const parsed: unknown = JSON.parse(saved)
+          if (!Array.isArray(parsed) || !parsed.every((item) => item && typeof item.project === 'string' && typeof item.version === 'string')) {
+            throw new Error('Invalid release report selection')
+          }
+          setPairs(parsed)
+          restored = true
+        }
+      } catch (e) {
+        storageAvailable.current = false
+        console.error('Unable to restore release report selection', e)
+        toast.error(vi ? 'Không thể khôi phục lựa chọn báo cáo release.' : 'Unable to restore the release report selection.')
+      }
+      setSelectionReady(true)
+      setStart(initialStart && /^\d{4}-\d{2}-\d{2}$/.test(initialStart) ? initialStart : todayVN())
+      Promise.all([
+        fetchJson<Settings>('/api/settings').catch(() => null),
+        fetchJson<{ projects: Project[] }>('/api/jira/projects?scope=all'),
+      ])
+        .then(([s, p]) => {
+          if (!alive) return
+          setProjects(p?.projects ?? [])
+          const pinned = s?.pinnedProjects ?? []
+          if (initialProjects.length === 0 && pinned.length > 0) setSelected(pinned)
+          if (initialReleases.length === 0 && !restored && !selectionEdited.current) {
+            const keys = initialProjects.length > 0 ? initialProjects : pinned
+            if (keys.length > 0) {
+              setPairs((cur) => selectionEdited.current ? cur : keys.map((k) => ({ project: k, version: '' })))
+              Promise.all(keys.map((k) => loadProjectVersions(k).then((pv) => ({ project: k, version: pickDefault(pv) })).catch(() => ({ project: k, version: '' }))))
+                .then((res) => { if (alive) setPairs((cur) => cur.map((c) => (c.version ? c : res.find((r) => r.project === c.project) ?? c))) })
+            }
+          }
+        })
+        .catch((e) => { if (alive) setSetupError(e) })
+    })
+    return () => { alive = false }
+  }, [initialProjects.length, initialStart])
+
+  useEffect(() => {
+    if (!selectionReady || !storageAvailable.current) return
+    try {
+      sessionStorage.setItem(RELEASE_SELECTION_KEY, JSON.stringify(pairs))
+    } catch (e) {
+      storageAvailable.current = false
+      console.error('Unable to save release report selection', e)
+      toast.error(vi ? 'Không thể lưu lựa chọn báo cáo release.' : 'Unable to save the release report selection.')
+    }
+  }, [pairs, selectionReady, vi])
+
+  const periodStart = start ? (mode === 'month' ? monthStart(start) : weekStart(start)) : null
+
+  const validPairs = useMemo(() => pairs.filter((p) => p.project && p.version), [pairs])
+  const pairsKey = validPairs.map((p) => `${p.project}::${p.version}`).join('|')
+
+  const generate = useCallback(async (refresh = false) => {
+    if (mode === 'release' ? !selectionReady || pairsKey === '' : (selected.length === 0 || !periodStart)) return
+    setLoading(true)
+    setError(null)
+    try {
+      const qs = new URLSearchParams({ mode })
+      if (refresh) qs.set('refresh', '1')
+      if (mode === 'release') pairsKey.split('|').forEach((r) => qs.append('rel', r))
+      else {
+        qs.set('projects', selected.join(','))
+        if (periodStart) qs.set('start', periodStart)
+      }
+      setReport(await fetchJson<Report>(`/api/jira/report?${qs.toString()}`))
+    } catch (e) {
+      setError(e)
+    } finally {
+      setLoading(false)
+    }
+  }, [selected, mode, pairsKey, periodStart, selectionReady])
+
+  useEffect(() => { generate() }, [generate])
+
+  const names = useMemo(() => new Map(projects.map((p) => [p.key, p.name])), [projects])
+  const filteredProjects = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase()
+    const list = q ? projects.filter((p) => p.key.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) : projects
+    return [...list].sort((a, b) => Number(selected.includes(b.key)) - Number(selected.includes(a.key))).slice(0, 200)
+  }, [projects, pickerQuery, selected])
+
+  const toggle = (key: string) => setSelected((s) => (s.includes(key) ? s.filter((k) => k !== key) : [...s, key]))
+
+  const onIssueSaved = (reportId: string, key: string, patch: Partial<IssueRowData>) => {
+    const { status, stage, ...other } = patch
+    if (Object.keys(other).length) {
+      const now = new Date().toISOString()
+      setReport((current) => current?.generatedAt === reportId ? updateReportIssue(current, key, other, now) : current)
+    }
+    if (status === undefined || stage === undefined) return
+    const previous = statusTimers.current.get(key)
+    if (previous) clearTimeout(previous)
+    const timer = setTimeout(() => {
+      statusTimers.current.delete(key)
+      const now = new Date().toISOString()
+      setReport((current) => current?.generatedAt === reportId ? updateReportIssue(current, key, { status, stage }, now) : current)
+    }, 3_000)
+    statusTimers.current.set(key, timer)
+  }
+
+  const label = selected.length === 0
+    ? (vi ? 'Chọn dự án...' : 'Select projects...')
+    : selected.length <= 3 ? selected.join(', ') : `${selected.slice(0, 3).join(', ')} +${selected.length - 3}`
+
+  const modes: { id: Mode; label: string }[] = [
+    { id: 'release', label: vi ? 'Theo release' : 'By release' },
+    { id: 'week', label: vi ? 'Theo tuần' : 'Weekly' },
+    { id: 'month', label: vi ? 'Theo tháng' : 'Monthly' },
+  ]
+
+  return (
+    <div className="mx-auto w-full max-w-[1920px] space-y-5">
+      <div className="no-print">
+        <PageHeader
+          className="pb-3"
+          title={vi ? 'Báo cáo' : 'Report'}
+          description={vi
+            ? 'Tổng hợp tiến độ theo tuần, tháng hoặc theo release: Analysis & Estimation → Ready to Dev → In Development → Ready to QA → In QA → Ready to UAT → In UAT → Done.'
+            : 'Progress by week, month, or release: Analysis & Estimation → Ready to Dev → In Development → Ready to QA → In QA → Ready to UAT → In UAT → Done.'}
+        />
+      </div>
+
+      <div className="no-print flex flex-col gap-3 rounded-lg bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg bg-muted/70 p-1" role="tablist">
+            {modes.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={mode === m.id}
+                onClick={() => setMode(m.id)}
+                className={cn('rounded-md px-3 py-1.5 text-xs font-medium transition-colors', mode === m.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <RefreshButton iconOnly label={vi ? 'Làm mới' : 'Refresh'} onRefresh={() => generate(true)} loading={loading} disabled={mode === 'release' ? validPairs.length === 0 : selected.length === 0} />
+          </div>
+        </div>
+
+        <div className={cn('flex flex-wrap gap-2 border-t pt-3', mode === 'release' ? 'items-start' : 'items-center')}>
+          {mode !== 'release' && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="w-full justify-between md:w-72" aria-label={vi ? 'Chọn dự án' : 'Select projects'}>
+                  <span className="truncate">{label}</span>
+                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-0" align="start">
+                <div className="relative border-b p-2">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)} placeholder={vi ? 'Tìm dự án...' : 'Search projects...'} className="pl-8" />
+                </div>
+                <div className="max-h-72 overflow-y-auto p-1">
+                  {setupError ? (
+                    <p className="p-3 text-xs text-muted-foreground">{vi ? 'Không tải được danh sách dự án.' : 'Failed to load projects.'}</p>
+                  ) : filteredProjects.length === 0 ? (
+                    <p className="p-3 text-xs text-muted-foreground">{vi ? 'Không có dự án phù hợp.' : 'No matching projects.'}</p>
+                  ) : filteredProjects.map((p) => (
+                    <label key={p.key} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+                      <Checkbox checked={selected.includes(p.key)} onCheckedChange={() => toggle(p.key)} />
+                      <span className="font-mono text-xs text-muted-foreground">{p.key}</span>
+                      <span className="truncate">{p.name}</span>
+                    </label>
+                  ))}
+                </div>
+                {selected.length > 0 && (
+                  <div className="border-t p-2">
+                    <Button variant="ghost" size="sm" className="w-full" onClick={() => setSelected([])}>{vi ? 'Bỏ chọn tất cả' : 'Clear selection'}</Button>
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
+          )}
+          {mode === 'release' ? (
+            <div className="w-full">
+              {selectionReady && <ReleasePicker pairs={pairs} projects={projects} lang={lang} onChange={(value) => { selectionEdited.current = true; setPairs(value) }} />}
+            </div>
+          ) : (
+            <>
+              <Button
+                variant="outline" size="icon-sm"
+                aria-label={vi ? 'Kỳ trước' : 'Previous period'}
+                onClick={() => periodStart && setStart(mode === 'month' ? shiftMonth(periodStart, -1) : addDays(periodStart, -7))}
+              ><ChevronLeft className="h-4 w-4" /></Button>
+              <div className="min-w-[210px] text-center text-sm">
+                {periodStart ? (
+                  mode === 'month' ? (
+                    <span className="font-semibold">{vi ? `Tháng ${Number(periodStart.slice(5, 7))}/${periodStart.slice(0, 4)}` : `${periodStart.slice(5, 7)}/${periodStart.slice(0, 4)}`}</span>
+                  ) : (
+                    <>
+                      <span className="font-semibold">{vi ? `Tuần ${isoWeek(periodStart)}` : `Week ${isoWeek(periodStart)}`}</span>
+                      <span className="text-muted-foreground"> · {fmtVN(periodStart)} – {fmtVN(addDays(periodStart, 6))}</span>
+                    </>
+                  )
+                ) : '—'}
+              </div>
+              <Button
+                variant="outline" size="icon-sm"
+                aria-label={vi ? 'Kỳ sau' : 'Next period'}
+                onClick={() => periodStart && setStart(mode === 'month' ? shiftMonth(periodStart, 1) : addDays(periodStart, 7))}
+              ><ChevronRight className="h-4 w-4" /></Button>
+              {mode === 'month' ? (
+                <Input
+                  type="month"
+                  value={periodStart ? periodStart.slice(0, 7) : ''}
+                  onChange={(e) => e.target.value && setStart(`${e.target.value}-01`)}
+                  className="w-40"
+                  aria-label={vi ? 'Chọn tháng' : 'Pick a month'}
+                />
+              ) : (
+                <Input
+                  type="date"
+                  value={periodStart ?? ''}
+                  onChange={(e) => e.target.value && setStart(e.target.value)}
+                  className="w-40"
+                  aria-label={vi ? 'Chọn ngày trong tuần' : 'Pick a date in the week'}
+                />
+              )}
+              <Button variant="ghost" size="sm" onClick={() => setStart(todayVN())}>
+                {mode === 'month' ? (vi ? 'Tháng này' : 'This month') : (vi ? 'Tuần này' : 'This week')}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {setupError && !report ? (
+        <StatusMessage error={setupError} />
+      ) : mode !== 'release' && selected.length === 0 ? (
+        <div className="rounded-lg bg-card p-10 text-center text-sm text-muted-foreground shadow-sm">
+          {vi
+            ? 'Hãy chọn một hoặc nhiều dự án để tạo báo cáo. Mẹo: ghim dự án ở trang Tổng quan để chúng được chọn sẵn.'
+            : 'Select one or more projects to generate the report. Tip: pin projects on the Overview page to preselect them.'}
+        </div>
+      ) : mode === 'release' && validPairs.length === 0 ? (
+        <div className="rounded-lg bg-card p-10 text-center text-sm text-muted-foreground shadow-sm">
+          {vi ? 'Chọn dự án và Fix Version để tạo báo cáo theo release. Bấm "+ Thêm dự án" để gộp nhiều dự án.' : 'Pick a project and Fix Version to build the release report. Click "+ Add project" to combine projects.'}
+        </div>
+      ) : loading ? (
+        <LoadingState label={vi ? 'Đang tạo báo cáo...' : 'Generating report...'} />
+      ) : error ? (
+        <StatusMessage error={error} onRetry={() => generate(true)} />
+      ) : report ? (
+        <ReportView report={report} names={names} onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)} />
+      ) : null}
+    </div>
+  )
+}

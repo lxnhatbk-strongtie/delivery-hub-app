@@ -1,0 +1,197 @@
+# Delivery Hub - Local JIRA Reporting Dashboard
+
+Delivery Hub là ứng dụng Next.js dùng để theo dõi dự án, release, tiến độ, phản hồi và thành viên dựa trên dữ liệu JIRA và Smartsheet.
+
+Chế độ local chạy hoàn toàn trên máy cá nhân, không cần cơ sở dữ liệu hoặc Abacus.
+
+## Yêu cầu
+
+- Windows
+- Node.js 22 trở lên
+- npm (repository đi kèm `package-lock.json`)
+- Internet và quyền truy cập JIRA
+- JIRA API token
+
+## Khởi chạy nhanh
+
+### Cài đặt lần đầu
+
+Mở terminal tại thư mục `jira-dashboard-local` và chạy:
+
+```powershell
+npm ci --legacy-peer-deps
+```
+
+Sau khi cập nhật mã nguồn hoặc `package-lock.json`, chạy lại lệnh trên.
+
+### Cách 1: Windows launcher
+
+Nhấp đúp:
+
+```text
+Start-Delivery-Hub.bat
+```
+
+Launcher sẽ khởi động server tại `http://127.0.0.1:3000` và mở trình duyệt.
+
+### Cách 2: VS Code hoặc terminal
+
+Mở thư mục `jira-dashboard-local`, sau đó chạy:
+
+```powershell
+npm run dev
+```
+
+Mở [http://localhost:3000](http://localhost:3000).
+
+## Cấu hình JIRA
+
+Vào trang **Cài đặt**, nhập:
+
+- **JIRA base URL**: mặc định là `https://strongtie.atlassian.net`
+- **JIRA email**: email Jira của chính bạn
+- **JIRA API token**
+
+Sau đó bấm **Lưu cài đặt** và **Kiểm tra kết nối**.
+
+Token Jira không nằm trong mã nguồn hoặc `localStorage`. Trong chế độ local, token được mã hóa và lưu tại `.local-settings.json`, cùng với khóa giải mã. Mã hóa này không bảo vệ token khỏi người có quyền đọc file: không chia sẻ file, chỉ dùng trên máy cá nhân được bảo vệ, và không đưa file vào Git. Mỗi thành viên tự cấu hình token và tài khoản của mình.
+
+Nếu không muốn lưu cấu hình ra đĩa, khởi động bằng:
+
+```powershell
+$env:JIRA_LOCAL_NO_DISK="1"
+npm run dev
+```
+
+Khi chạy cờ này, cấu hình sẽ chỉ tồn tại trong bộ nhớ của phiên ứng dụng hiện tại.
+
+## Tính năng chính
+
+- Tổng quan trạng thái dự án và release
+- Dashboard sắp xếp project trong các tab Đã ghim, Của tôi và Tất cả theo tỷ lệ Done giảm dần của Fix Version đang chọn. Những project không tải được số liệu nằm cuối danh sách; Upcoming releases không thay đổi thứ tự.
+- Báo cáo tiến độ theo trạng thái và fix version, gồm biểu đồ **Total Issues Created vs. Completed (cumulative)** đặt cạnh biểu đồ tròn **Phân bổ theo trạng thái** (`StatusPieChart`, bấm vào từng trạng thái để lọc bảng bên dưới)
+- Release Report giữ project và Fix Version đã chọn trong phiên của tab trình duyệt khi chuyển trang; đường dẫn có project/version cụ thể được ưu tiên.
+- Trong báo cáo theo release, sau khi Jira xác nhận đổi trạng thái, issue chuyển sang nhóm mới sau 3 giây và số lượng các nhóm liên quan sáng lên.
+- Bảng issue (`components/issue-table/`) có thể lọc (từ khóa, Assignee, Priority, Parent, Type), sắp xếp, sửa trực tiếp Summary, Status, Assignee, Priority, Parent và thêm comment hoặc thay đổi hàng loạt (**Bulk change**):
+  - **Assignee**: chỉ lấy thành viên được add vào Project Roles (và Project Lead) của dự án, có ô tìm kiếm theo tên/email, hiển thị `Tên (email)` trong dropdown và chỉ hiển thị `Tên` ở ngoài bảng.
+  - **Parent**: hiển thị 1 dòng dạng `[KEY] Summary...`, có ô tìm kiếm xuyên dự án qua `/api/jira/parents`.
+- Phản hồi từ Smartsheet
+- Theo dõi thành viên trong team
+- Nút **Làm mới** vẫn xuất hiện khi cuộn xuống ở trang Báo cáo, Dự án, Đội ngũ và Phản hồi. Làm mới Jira xóa cache của tài khoản trước khi tải lại; Jira có thể cần thêm thời gian để lập chỉ mục thay đổi.
+- Chuông thông báo Jira:
+  - comment có mention trực tiếp đến tài khoản Jira đang đăng nhập, **gộp theo từng issue** (1 issue = 1 thông báo lấy comment mới nhất, hiển thị thêm số lượt mention khi issue có > 1 mention)
+  - bấm notification để mở issue tương ứng và đánh dấu đã đọc toàn bộ mention của issue đó; hoặc dùng **Đánh dấu tất cả đã đọc**
+  - có nút lọc **Chỉ chưa đọc** (mặc định tắt) trong popup thông báo
+  - tự động hiển thị badge số đỏ trên **favicon tab trình duyệt** và **PWA App Badge** (`navigator.setAppBadge`) khi có thông báo chưa đọc
+  - ứng dụng kiểm tra thay đổi mỗi 60 giây khi trang đang mở
+  - số trên chuông đếm số **issue chưa đọc**; trạng thái đã đọc lưu trong `localStorage` của trình duyệt
+  - phạm vi tìm kiếm hiện tại: tối đa 50 issue cập nhật trong 30 ngày qua và 100 comment mới nhất của mỗi issue
+
+Notification chỉ tìm comment được mention trong Jira; không phụ thuộc vào webhook hoặc dịch vụ ngoài.
+
+## Cấu trúc thư mục quan trọng
+
+```text
+app/
+  page.tsx                         Trang tổng quan
+  project/[projectKey]/            Chi tiết dự án
+  report/                          Báo cáo release (cumulative-chart, status-pie-chart, report-view)
+  feedback/                        Phản hồi Smartsheet
+  team/                            Danh sách và thống kê team
+  settings/                        Cấu hình Jira/Smartsheet
+  api/jira/                        API đọc và ghi Jira
+
+components/
+  app-frame.tsx                    Layout, header và điều hướng
+  mention-notifications.tsx        Chuông mention trong Jira (gộp theo issue, lọc chưa đọc, badge icon)
+  issue-table/                     Bảng issue (index, editable-row, bulk-bar, parent-select, assignee-select, assignment-notifications, shared)
+  layouts/                         Các layout dùng chung
+  ui/                              Các UI primitives đang dùng (button, card, checkbox, input, label, popover, skeleton, sonner)
+
+lib/
+  jira.ts                          Cấu hình HTTP, map issue (kèm parent), listProjectAssignees
+  mention-notifications.ts         Gộp mention theo issue và tạo SVG favicon badge
+  settings-store.ts                Lưu cài đặt local mã hóa
+  smartsheet.ts                    Helper Smartsheet
+  report-query.ts                  Truy vấn dữ liệu báo cáo
+
+scripts/
+  start-local.cjs                  Khởi động Next.js tại 127.0.0.1:3000
+  test-local-store.ts              Kiểm tra lưu trữ local và logic gộp thông báo mention
+  test-report-status-update.ts     Kiểm tra cập nhật trạng thái issue trong báo cáo
+
+public/
+  favicon.svg
+  icon-192.png
+  icon-512.png
+```
+
+## Kiểm tra và lint
+
+Kiểm tra lưu trữ local và logic thông báo không dùng đĩa:
+
+```powershell
+npm run test:local
+npx tsx scripts/test-report-status-update.ts
+```
+
+Chạy lint:
+
+```powershell
+npm run lint
+```
+
+Kiểm tra TypeScript mà không tạo build output:
+
+```powershell
+npx tsc --noEmit
+```
+
+## API Jira quan trọng
+
+Các route ở `app/api/jira/` đều dùng cấu hình từ trang Cài đặt.
+
+- `/api/jira/me`: tài khoản, tên hiển thị và email hiện tại
+- `/api/jira/mentions`: comment trong Jira mention đến tài khoản hiện tại
+- `/api/jira/my-assignments`: issue mới được giao cho tài khoản hiện tại
+- `/api/jira/projects`: danh sách project
+- `/api/jira/report`: dữ liệu báo cáo
+- `/api/jira/parents`: tìm kiếm ticket Parent (Epic/ticket chuẩn) xuyên dự án
+- `/api/jira/issue/[key]` & `/api/jira/issue/bulk-options`: lấy tùy chọn transitions, thành viên dự án (`listProjectAssignees`), priorities, parents và cập nhật issue
+- `/api/jira/team`: dữ liệu team
+
+Trong phát triển, không hard-code Jira API token vào source hoặc thêm vào `.env`.
+
+## Bảo mật và chạy local
+
+- Server chỉ lắng nghe `127.0.0.1:3000`.
+- Không có đăng nhập app riêng trong chế độ local.
+- Không mở cổng ra Internet hoặc truy cập từ máy khác.
+- Token và secret chỉ lưu trên máy đang chạy app.
+- Khóa giải mã nằm cùng file với token đã mã hóa; bảo vệ file như mật khẩu.
+- Đừng commit `.local-settings.json`, `.env`, `.env.*`, `node_modules/` hoặc `.next/`.
+- Không gửi token hoặc nội dung Jira nhạy cảm vào log, issue hoặc chat.
+
+## Xử lý lỗi thường gặp
+
+### `127.0.0.1:3000` đã được sử dụng
+
+Tắt tiến trình Next.js hiện tại hoặc dùng launcher để mở app đang chạy. Nếu cần đổi port, cập nhật cả `scripts/start-local.cjs` và `Start-Delivery-Hub.bat`.
+
+### Không kết nối được Jira
+
+- Kiểm tra email và API token tại trang Cài đặt.
+- Kiểm tra Jira base URL không có dấu `/` thừa.
+- Kiểm tra tài khoản có quyền xem project/issue.
+- Kiểm tra máy có truy cập Internet và không bị policy công ty chặn.
+
+### Không thấy thông báo mention
+
+- Đảm bảo comment thực sự dùng Jira mention đến tài khoản của bạn.
+- Giữ trang mở; app kiểm tra mỗi 60 giây.
+- Reload trang sau khi thay đổi cấu hình Jira.
+- Bấm chuông để đánh dấu các mention hiện tại là đã xem.
+
+### Sharp hoặc thư viện native bị chặn
+
+Nếu cài đặt hoặc build gặp lỗi native module trên Windows, kiểm tra Node.js đang dùng kiến trúc x64 và thư mục dự án không bị policy chặn. Không disable bảo mật hoặc commit thư viện native vào Git.

@@ -1,0 +1,94 @@
+export type Mention = {
+  id: string
+  key: string
+  summary: string
+  status: string
+  statusCategory: string
+  issueType: string
+  project: string
+  author: string
+  created: string | null
+  text: string
+}
+
+export type MentionGroup = {
+  key: string
+  latest: Mention
+  count: number
+  mentions: Mention[]
+}
+
+export function mentionSeenId(mention: Pick<Mention, 'key' | 'id'>): string {
+  return `${mention.key}:${mention.id}`
+}
+
+function compareCreatedDesc(a: Mention, b: Mention): number {
+  const aTime = a.created ? Date.parse(a.created) : NaN
+  const bTime = b.created ? Date.parse(b.created) : NaN
+  if (Number.isFinite(aTime) && Number.isFinite(bTime) && aTime !== bTime) {
+    return bTime - aTime
+  }
+  return String(b.created ?? '').localeCompare(String(a.created ?? ''))
+}
+
+export function groupMentionsByIssue(mentions: readonly Mention[]): MentionGroup[] {
+  const sorted = [...mentions].sort(compareCreatedDesc)
+  const byKey = new Map<string, MentionGroup>()
+
+  for (const mention of sorted) {
+    const existing = byKey.get(mention.key)
+    if (existing) {
+      existing.mentions.push(mention)
+      existing.count = existing.mentions.length
+    } else {
+      byKey.set(mention.key, {
+        key: mention.key,
+        latest: mention,
+        count: 1,
+        mentions: [mention],
+      })
+    }
+  }
+
+  return Array.from(byKey.values())
+}
+
+export function isMentionGroupUnread(group: MentionGroup, seen: ReadonlySet<string>): boolean {
+  return !seen.has(mentionSeenId(group.latest))
+}
+
+export function countUnreadMentionGroups(groups: readonly MentionGroup[], seen: ReadonlySet<string>): number {
+  return groups.reduce((total, group) => total + (isMentionGroupUnread(group, seen) ? 1 : 0), 0)
+}
+
+export const DEFAULT_FAVICON_HREF = '/favicon.svg'
+
+export function buildBadgedFaviconHref(unread: number): string {
+  if (!Number.isFinite(unread) || unread <= 0) return DEFAULT_FAVICON_HREF
+  const count = Math.floor(unread)
+  const label = count > 99 ? '99+' : String(count)
+  const isSingle = label.length === 1
+  const isDouble = label.length === 2
+
+  const badgeShape = isSingle
+    ? '<circle cx="182" cy="74" r="68" fill="#EF4444" stroke="#FFFFFF" stroke-width="12"/>'
+    : isDouble
+      ? '<rect x="92" y="10" width="156" height="128" rx="64" fill="#EF4444" stroke="#FFFFFF" stroke-width="12"/>'
+      : '<rect x="52" y="10" width="196" height="128" rx="64" fill="#EF4444" stroke="#FFFFFF" stroke-width="12"/>'
+
+  const textX = isSingle ? 182 : isDouble ? 170 : 150
+  const fontSize = isSingle ? 98 : isDouble ? 86 : 74
+
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">' +
+    '<rect x="8" y="8" width="240" height="240" rx="56" ry="56" fill="#F97316"/>' +
+    '<rect x="48" y="150" width="40" height="62" rx="8" fill="#FFFFFF"/>' +
+    '<rect x="108" y="116" width="40" height="96" rx="8" fill="#FFFFFF"/>' +
+    '<rect x="168" y="82" width="40" height="130" rx="8" fill="#FFFFFF"/>' +
+    '<path d="M52 108 L78 134 L124 70" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' +
+    badgeShape +
+    `<text x="${textX}" y="78" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="700">${label}</text>` +
+    '</svg>'
+
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}

@@ -1,0 +1,8 @@
+.env
+.env.*
+.local-settings.json
+node_modules/
+.next/
+.shots/
+*.log
+*.tsbuildinfo

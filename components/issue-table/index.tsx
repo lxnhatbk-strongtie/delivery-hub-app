@@ -1,0 +1,230 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, Search, X } from 'lucide-react'
+import { StageBadge, TypeIcon } from '@/components/issue-badges'
+import { IssueKeyLink } from '@/components/issue-key-link'
+import { Lang } from '@/components/language-provider'
+import { useMe } from '@/components/use-me'
+import { cn } from '@/lib/utils'
+import { AssignmentNotifications } from './assignment-notifications'
+import { BulkBar } from './bulk-bar'
+import { EditableRow } from './editable-row'
+import {
+  assigneeLabel,
+  compareIssues,
+  formatParentLabel,
+  MeBadge,
+  ParentCell,
+  PriorityBadge,
+  selectCls,
+  type Dir,
+  type IssueRowData,
+  type ParentOption,
+  type SortKey,
+} from './shared'
+
+export { StageBadge } from '@/components/issue-badges'
+export { MeBadge, type IssueRowData } from './shared'
+
+export function IssueTable({
+  rows,
+  baseUrl,
+  lang,
+  showDaysLate = false,
+  showProject = false,
+  editable = false,
+  showAssignmentNotifications = false,
+  onIssueSaved,
+  empty,
+}: {
+  rows: IssueRowData[]
+  baseUrl: string
+  lang: Lang
+  showDaysLate?: boolean
+  showProject?: boolean
+  editable?: boolean
+  showAssignmentNotifications?: boolean
+  onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void
+  empty: string
+}) {
+  const me = useMe()
+  const [sort, setSort] = useState<{ key: SortKey; dir: Dir } | null>(null)
+  const vi = lang === 'vi'
+  const isMe = (a: string) => !!me && a.trim().toLowerCase() === me.trim().toLowerCase()
+
+  const [overrides, setOverrides] = useState<Record<string, Partial<IssueRowData>>>({})
+  const onSaved = (key: string, patch: Partial<IssueRowData>) => {
+    setOverrides((o) => ({ ...o, [key]: { ...o[key], ...patch } }))
+    onIssueSaved?.(key, patch)
+  }
+  const merged = useMemo(() => rows.map((r) => (overrides[r.key] ? { ...r, ...overrides[r.key] } : r)), [rows, overrides])
+  const [bulk, setBulk] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+
+  const [q, setQ] = useState('')
+  const [fAssignee, setFAssignee] = useState('')
+  const [fPriority, setFPriority] = useState('')
+  const [fParent, setFParent] = useState('')
+  const [fType, setFType] = useState('')
+  const uniq = (f: (r: IssueRowData) => string | undefined) => Array.from(new Set(merged.map(f).filter((v): v is string => !!v))).sort((a, b) => a.localeCompare(b))
+  const assignees = useMemo(() => uniq((r) => r.assignee), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
+  const priorities = useMemo(() => uniq((r) => r.priority), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
+  const types = useMemo(() => uniq((r) => r.type), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
+  const parentFilterOpts = useMemo(() => {
+    const map = new Map<string, ParentOption>()
+    for (const r of merged) {
+      if (r.parent?.key && !map.has(r.parent.key)) map.set(r.parent.key, r.parent)
+    }
+    return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }))
+  }, [merged])
+  const hasNoParent = merged.some((r) => !r.parent?.key)
+  const filtering = !!(q.trim() || fAssignee || fPriority || fParent || fType)
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase()
+    return merged.filter((r) =>
+      (!needle || r.key.toLowerCase().includes(needle) || r.summary.toLowerCase().includes(needle) || (r.parent?.key.toLowerCase().includes(needle) ?? false) || (r.parent?.summary.toLowerCase().includes(needle) ?? false)) &&
+      (!fAssignee || r.assignee === fAssignee) &&
+      (!fPriority || r.priority === fPriority) &&
+      (!fParent || (fParent === '__none' ? !r.parent?.key : r.parent?.key === fParent)) &&
+      (!fType || r.type === fType))
+  }, [merged, q, fAssignee, fPriority, fParent, fType])
+
+  const sorted = useMemo(() => {
+    if (!sort) return filtered
+    const m = sort.dir === 'asc' ? 1 : -1
+    return [...filtered].sort((a, b) => m * compareIssues(a, b, sort.key) || a.key.localeCompare(b.key, undefined, { numeric: true }))
+  }, [filtered, sort])
+
+  if (rows.length === 0) return (
+    <>
+      {showAssignmentNotifications && <div className="no-print mb-2 flex items-center gap-2"><AssignmentNotifications vi={vi} baseUrl={baseUrl} /></div>}
+      <p className="py-4 text-sm text-muted-foreground">{empty}</p>
+    </>
+  )
+
+  const rowKeys = new Set(rows.map((r) => r.key))
+  const selectedKeys = bulk ? sorted.map((r) => r.key).filter((k) => picked.has(k) && rowKeys.has(k)) : []
+  const allOn = bulk && selectedKeys.length === sorted.length
+  const onSelect = (key: string, on: boolean) => setPicked((cur) => { const n = new Set(cur); if (on) n.add(key); else n.delete(key); return n })
+  const toggleAll = () => setPicked(allOn ? new Set() : new Set(sorted.map((r) => r.key)))
+  const toggleBulk = () => { setBulk((b) => !b); setPicked(new Set()) }
+
+  const toggle = (key: SortKey) => setSort((cur) => (cur?.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : null))
+
+  const cols: { key: SortKey; label: string; right?: boolean; show: boolean; cls?: string }[] = [
+    { key: 'type', label: '', show: true },
+    { key: 'key', label: 'Key', show: true, cls: 'w-[92px]' },
+    { key: 'project', label: vi ? 'Dự án' : 'Project', show: showProject },
+    { key: 'summary', label: vi ? 'Tiêu đề' : 'Summary', show: true },
+    { key: 'status', label: vi ? 'Trạng thái' : 'Status', show: true, cls: 'w-[144px]' },
+    { key: 'assignee', label: vi ? 'Người làm' : 'Assignee', show: true, cls: 'w-[116px]' },
+    { key: 'priority', label: vi ? 'Ưu tiên' : 'Priority', show: true, cls: 'w-[104px]' },
+    { key: 'parent', label: 'Parent', show: true, cls: 'w-[220px]' },
+    { key: 'days_late', label: vi ? 'Số ngày trễ' : 'Days late', right: true, show: showDaysLate },
+  ]
+
+  return (
+    <div>
+      {(editable || showAssignmentNotifications || rows.length > 3) && (
+        <div className="no-print mb-2 flex flex-wrap items-center gap-2 text-xs">
+          {editable && (
+            <button type="button" onClick={toggleBulk}
+              className={cn('inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors', bulk ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
+              {bulk ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
+              {bulk ? (vi ? 'Tắt Bulk change' : 'Exit bulk change') : 'Bulk change'}
+            </button>
+          )}
+          {rows.length > 3 && <>
+            <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input className={cn(selectCls, 'pl-7')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={vi ? 'Tìm key hoặc tiêu đề…' : 'Search key or summary…'} />
+            </div>
+            <select className={cn(selectCls, 'w-auto')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)}>
+              <option value="">{vi ? 'Mọi người làm' : 'All assignees'}</option>
+              {assignees.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <select className={cn(selectCls, 'w-auto')} value={fPriority} onChange={(e) => setFPriority(e.target.value)}>
+              <option value="">{vi ? 'Mọi ưu tiên' : 'All priorities'}</option>
+              {priorities.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <select className={cn(selectCls, 'w-auto max-w-[200px]')} value={fParent} onChange={(e) => setFParent(e.target.value)}>
+              <option value="">{vi ? 'Mọi parent' : 'All parents'}</option>
+              {hasNoParent && <option value="__none">{vi ? 'Không có parent' : 'No parent'}</option>}
+              {parentFilterOpts.map((p) => <option key={p.key} value={p.key}>{formatParentLabel(p)}</option>)}
+            </select>
+            {types.length > 1 && (
+              <select className={cn(selectCls, 'w-auto')} value={fType} onChange={(e) => setFType(e.target.value)}>
+                <option value="">{vi ? 'Mọi loại' : 'All types'}</option>
+                {types.map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            )}
+            {filtering && (
+              <>
+                <span className="text-muted-foreground">{sorted.length}/{rows.length}</span>
+                <button type="button" className="rounded px-2 py-1 text-primary hover:bg-muted" onClick={() => { setQ(''); setFAssignee(''); setFPriority(''); setFParent(''); setFType('') }}>{vi ? 'Xóa lọc' : 'Clear'}</button>
+              </>
+            )}
+          </>}
+          {showAssignmentNotifications && <AssignmentNotifications vi={vi} baseUrl={baseUrl} />}
+        </div>
+      )}
+      {bulk && selectedKeys.length > 0 && <BulkBar keys={selectedKeys} vi={vi} onSaved={onSaved} onDone={() => setPicked(new Set())} />}
+      {bulk && selectedKeys.length === 0 && <p className="no-print mb-2 text-xs text-muted-foreground">{vi ? 'Tick chọn các issue cần thay đổi hàng loạt.' : 'Tick the issues you want to change in bulk.'}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs text-muted-foreground">
+              {bulk && (
+                <th className="w-8 px-2 py-2">
+                  <input type="checkbox" className="h-4 w-4 cursor-pointer accent-primary" checked={allOn} onChange={toggleAll} aria-label={vi ? 'Chọn tất cả' : 'Select all'} />
+                </th>
+              )}
+              {cols.filter((c) => c.show).map((c) => {
+                const active = sort?.key === c.key
+                const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown
+                return (
+                  <th key={c.key} className={cn('px-2 py-2 font-medium', c.cls)} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <button
+                      type="button"
+                      onClick={() => toggle(c.key)}
+                      title={vi ? 'Sắp xếp A→Z / Z→A / bỏ sắp xếp' : 'Sort A→Z / Z→A / clear'}
+                      className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 hover:bg-muted hover:text-foreground', c.right && 'float-right', active && 'text-foreground')}
+                    >
+                      {c.label}
+                      <Icon className={cn('h-3 w-3', !active && 'opacity-40')} />
+                    </button>
+                  </th>
+                )
+              })}
+              {editable && <th className="w-[160px] px-2 py-2 text-xs font-medium">Comment</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((r) => {
+              const mine = isMe(r.assignee)
+              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showProject={showProject} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} />
+              return (
+                <tr key={r.key} className={cn('border-b last:border-0 hover:bg-muted/40', mine && 'bg-primary/5')}>
+                  <td className="w-6 px-1.5 py-2 align-top"><TypeIcon type={r.type} /></td>
+                  <td className="w-[92px] whitespace-nowrap px-2 py-2 align-top"><IssueKeyLink baseUrl={baseUrl} issueKey={r.key} /></td>
+                  {showProject && <td className="whitespace-nowrap px-2 py-2 align-top font-mono text-xs text-muted-foreground">{r.project}</td>}
+                  <td className="px-2 py-2 align-top">{r.summary}</td>
+                  <td className="w-[144px] max-w-[144px] px-2 py-2 align-top" title={r.status}>
+                    <StageBadge stage={r.stage} status={r.status} lang={lang} />
+                  </td>
+                  <td className={cn('w-[116px] max-w-[116px] px-2 py-2 align-top', mine ? 'font-medium text-primary' : 'text-muted-foreground')} title={assigneeLabel(r.assignee, lang)}>
+                    <span className="flex min-w-0 items-center gap-1.5">{mine && <MeBadge lang={lang} />}<span className="truncate">{assigneeLabel(r.assignee, lang)}</span></span>
+                  </td>
+                  <td className="w-[104px] whitespace-nowrap px-2 py-2 align-top"><PriorityBadge priority={r.priority} /></td>
+                  <td className="px-2 py-2 align-top"><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
+                  {showDaysLate && <td className="px-2 py-2 text-right align-top font-mono text-destructive">{r.days_late ?? 0}</td>}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
