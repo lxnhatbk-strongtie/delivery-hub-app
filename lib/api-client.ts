@@ -34,7 +34,7 @@ export type Settings = {
   baseUrl: string;
   tokenLast4: string | null;
   pinnedProjects: string[];
-  smartsheetSource?: 'saved' | 'none';
+  smartsheetSource?: 'saved' | 'env' | 'none';
   smartsheetLast4?: string | null;
   sheets?: { sheetId: string; name: string }[];
   teamEmails?: string[];

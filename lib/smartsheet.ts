@@ -1,6 +1,6 @@
-import { FEEDBACK_APPS, FeedbackApp as AppDef, FeedbackStatus, classifyFeedback } from '@/lib/feedback-apps'
+import { FeedbackApp as AppDef, FeedbackStatus, classifyFeedback, makeFeedbackApp } from '@/lib/feedback-apps'
 import { decrypt, getOwnerKey } from '@/lib/jira'
-import { readSettings } from '@/lib/settings-store'
+import { envDefaultSettings, envSmartsheetToken, readSettings } from '@/lib/settings-store'
 
 export type FeedbackAttachment = { id: number; name: string; sizeKb: number | null; mime: string }
 
@@ -60,11 +60,11 @@ export class SmartsheetError extends Error {
 
 const ssState = globalThis as typeof globalThis & { ssToken?: string; ssSheets?: { sheetId: string; name: string }[] | null }
 
-/** Refreshes the Smartsheet token and sheet list from the saved settings (the token only comes from Settings). */
+/** Refreshes the Smartsheet token and sheet list from saved settings, falling back to .env.local defaults. */
 async function syncSettings(): Promise<void> {
   const row = await readSettings(await getOwnerKey()).catch(() => null)
   const saved = decrypt(row?.smartsheetTokenEncrypted)
-  const next = saved || ''
+  const next = saved || envSmartsheetToken() || ''
   if (next !== ssState.ssToken) { cache.clear(); attCache.clear() }
   ssState.ssToken = next
   ssState.ssSheets = row?.sheets ?? null
@@ -74,19 +74,15 @@ function currentToken(): string | undefined { return ssState.ssToken || undefine
 
 async function getApps(): Promise<(AppDef & { custom?: boolean })[]> {
   await syncSettings()
-  if (!ssState.ssSheets) return FEEDBACK_APPS
-  const byId = new Map(FEEDBACK_APPS.map((a) => [String(a.sheetId), a]))
+  const envApps = envDefaultSettings().sheetApps
+  if (!ssState.ssSheets) return envApps
+  const byId = new Map(envApps.map((a) => [String(a.sheetId), a]))
   return ssState.ssSheets.map((e) => {
     const known = byId.get(e.sheetId)
     if (known) return { ...known, name: e.name || known.name }
     return {
-    id: `ss-${e.sheetId}`,
-    name: e.name || `Sheet ${e.sheetId}`,
-    code: (e.name || 'SS').split(/\s+/).map((w) => w[0]).join('').slice(0, 4).toUpperCase() || 'SS',
-    sheetId: Number(e.sheetId),
-    url: '',
-    writeStatus: { open: 'Open', in_dev: 'In-Progress', done: 'Resolved' } as Record<FeedbackStatus, string>,
-    custom: !e.name,
+      ...makeFeedbackApp({ sheetId: e.sheetId, name: e.name }),
+      custom: !e.name,
     }
   })
 }

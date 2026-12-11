@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { readSettings, writeSettings, removeSettingsToken, envToken } from '../lib/settings-store';
+import { readSettings, writeSettings, removeSettingsToken, envToken, envSmartsheetToken, envDefaultSettings } from '../lib/settings-store';
 import { clearCacheFor, encrypt, decrypt, jiraFetch } from '../lib/jira';
 import {
   buildBadgedFaviconHref,
@@ -100,6 +100,59 @@ function testMentionGrouping() {
   assert.ok(decodeURIComponent(badge120).includes('>99+</text>'));
 }
 
+function testEnvDefaultSettings() {
+  const prev = {
+    JIRA_LOCAL_NO_DISK: process.env.JIRA_LOCAL_NO_DISK,
+    JIRA_BASE_URL: process.env.JIRA_BASE_URL,
+    JIRA_EMAIL: process.env.JIRA_EMAIL,
+    PINNED_PROJECTS: process.env.PINNED_PROJECTS,
+    SMARTSHEET_TOKEN: process.env.SMARTSHEET_TOKEN,
+    SMARTSHEET_SHEETS: process.env.SMARTSHEET_SHEETS,
+    TEAM_MEMBERS: process.env.TEAM_MEMBERS,
+  };
+  try {
+    // When JIRA_LOCAL_NO_DISK=1, env defaults are ignored.
+    process.env.JIRA_LOCAL_NO_DISK = '1';
+    process.env.JIRA_BASE_URL = 'https://demo.atlassian.net/';
+    process.env.SMARTSHEET_TOKEN = 'ss-secret';
+    assert.equal(envDefaultSettings().baseUrl, '');
+    assert.equal(envSmartsheetToken(), null);
+
+    // When disk mode is enabled, env defaults are parsed from process.env (.env.local).
+    process.env.JIRA_LOCAL_NO_DISK = '0';
+    process.env.JIRA_BASE_URL = 'https://demo.atlassian.net/';
+    process.env.JIRA_EMAIL = 'user@demo.com';
+    process.env.PINNED_PROJECTS = 'alpha, beta, ALPHA';
+    process.env.SMARTSHEET_SHEETS = JSON.stringify([
+      { id: 'app1', name: 'App One', code: 'A1', sheetId: '1009318691661700', writeStatus: { done: 'Closed' } },
+      { sheetId: 'invalid', name: 'Bad' },
+    ]);
+    process.env.TEAM_MEMBERS = 'alice@demo.com | Lead | HCMC; bob@demo.com; invalid-email';
+
+    const d = envDefaultSettings();
+    assert.equal(d.baseUrl, 'https://demo.atlassian.net');
+    assert.equal(d.jiraEmail, 'user@demo.com');
+    assert.deepEqual(d.pinnedProjects, ['ALPHA', 'BETA']);
+    assert.equal(envSmartsheetToken(), 'ss-secret');
+    assert.deepEqual(d.sheets, [{ sheetId: '1009318691661700', name: 'App One' }]);
+    assert.equal(d.sheetApps[0].writeStatus.done, 'Closed');
+    assert.deepEqual(d.teamEmails, ['alice@demo.com', 'bob@demo.com']);
+    assert.deepEqual(d.teamProfiles, { 'alice@demo.com': { title: 'Lead', location: 'HCMC' } });
+
+    // Delimited SMARTSHEET_SHEETS format also works.
+    process.env.SMARTSHEET_SHEETS = '1272982522881924:Sheet A;6844029628376964:Sheet B';
+    assert.deepEqual(envDefaultSettings().sheets, [
+      { sheetId: '1272982522881924', name: 'Sheet A' },
+      { sheetId: '6844029628376964', name: 'Sheet B' },
+    ]);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
 async function main() {
   process.env.JIRA_LOCAL_MODE = 'true';
   process.env.JIRA_LOCAL_NO_DISK = '1';
@@ -121,6 +174,7 @@ async function main() {
   assert.equal((await readSettings(key))?.tokenLast4, null);
   await testCacheInvalidation();
   testMentionGrouping();
-  console.log('PASS: lưu/đọc/xóa trong bộ nhớ; cập nhật ghim giữ token; tách người dùng; bỏ qua token môi trường; không cần kết nối cơ sở dữ liệu.');
+  testEnvDefaultSettings();
+  console.log('PASS: lưu/đọc/xóa trong bộ nhớ; cập nhật ghim giữ token; tách người dùng; đọc mặc định từ .env.local; không cần kết nối cơ sở dữ liệu.');
 }
 main().catch(() => { console.error('Kiểm tra chế độ local thất bại.'); process.exitCode = 1; });

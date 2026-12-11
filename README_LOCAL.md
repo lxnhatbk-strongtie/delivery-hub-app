@@ -16,13 +16,17 @@ Chế độ local chạy hoàn toàn trên máy cá nhân, không cần cơ sở
 
 ### Cài đặt lần đầu
 
-Mở terminal tại thư mục `jira-dashboard-local` và chạy:
+Mở terminal tại thư mục `delivery-hub-app` và chạy:
 
 ```powershell
 npm ci --legacy-peer-deps
 ```
 
 Sau khi cập nhật mã nguồn hoặc `package-lock.json`, chạy lại lệnh trên.
+
+### Tạo file `.env.local` để chạy mặc định (Khuyến nghị cho người dùng mới)
+
+Ứng dụng **không hardcode dữ liệu mặc định trong mã nguồn** và `.env.local` không được đẩy lên Git (`.gitignore`). Trước khi chạy lần đầu, hãy tạo file `.env.local` tại thư mục gốc dự án và điền các giá trị của bạn (tối thiểu `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN`) theo mẫu ở mục **Cấu hình JIRA và `.env.local`** bên dưới.
 
 ### Cách 1: Windows launcher
 
@@ -36,7 +40,7 @@ Launcher sẽ khởi động server tại `http://127.0.0.1:3000` và mở trìn
 
 ### Cách 2: VS Code hoặc terminal
 
-Mở thư mục `jira-dashboard-local`, sau đó chạy:
+Mở thư mục `delivery-hub-app`, sau đó chạy:
 
 ```powershell
 npm run dev
@@ -44,15 +48,23 @@ npm run dev
 
 Mở [http://localhost:3000](http://localhost:3000).
 
-## Cấu hình JIRA
+## Cấu hình JIRA và `.env.local`
 
-Vào trang **Cài đặt**, nhập:
+Ứng dụng không còn hardcode dữ liệu mặc định trong mã nguồn. Người dùng mới cần tạo hoặc cập nhật file `.env.local` (nằm trong `.gitignore`) để ứng dụng tự động đọc và nạp sẵn vào trang **Cài đặt** khi khởi động:
 
-- **JIRA base URL**: mặc định là `https://strongtie.atlassian.net`
-- **JIRA email**: email Jira của chính bạn
-- **JIRA API token**
+```env
+JIRA_BASE_URL=https://your-domain.atlassian.net
+JIRA_EMAIL=your-email@company.com
+JIRA_API_TOKEN=your-jira-api-token
+PINNED_PROJECTS=PROJ1,PROJ2
+SMARTSHEET_TOKEN=your-smartsheet-api-token
+SMARTSHEET_SHEETS=1009318691661700:App A;6844029628376964:App B
+TEAM_MEMBERS=member1@company.com | Senior Engineer | HCMC;member2@company.com
+```
 
-Sau đó bấm **Lưu cài đặt** và **Kiểm tra kết nối**.
+- `SMARTSHEET_SHEETS` hỗ trợ cả dạng đơn giản `sheetId:Tên;sheetId:Tên` lẫn dạng JSON array (`[{"sheetId":"...","name":"...","url":"...","writeStatus":{...}}]`).
+- Bạn vẫn có thể sửa trực tiếp trên trang **Cài đặt** rồi bấm **Lưu** và **Kiểm tra kết nối**. Khi đã lưu trên giao diện, giá trị trong `.local-settings.json` sẽ được ưu tiên hơn giá trị mặc định trong `.env.local`.
+- Mỗi khi chỉnh sửa `.env.local`, hãy khởi động lại ứng dụng (`npm run dev`) để nạp lại biến môi trường.
 
 Token Jira không nằm trong mã nguồn hoặc `localStorage`. Trong chế độ local, token được mã hóa và lưu tại `.local-settings.json`, cùng với khóa giải mã. Mã hóa này không bảo vệ token khỏi người có quyền đọc file: không chia sẻ file, chỉ dùng trên máy cá nhân được bảo vệ, và không đưa file vào Git. Mỗi thành viên tự cấu hình token và tài khoản của mình.
 
@@ -160,7 +172,7 @@ Các route ở `app/api/jira/` đều dùng cấu hình từ trang Cài đặt.
 - `/api/jira/issue/[key]` & `/api/jira/issue/bulk-options`: lấy tùy chọn transitions, thành viên dự án (`listProjectAssignees`), priorities, parents và cập nhật issue
 - `/api/jira/team`: dữ liệu team
 
-Trong phát triển, không hard-code Jira API token vào source hoặc thêm vào `.env`.
+Trong phát triển, không hard-code Jira API token vào mã nguồn và không commit `.env.local` hay `.local-settings.json` lên Git.
 
 ## Bảo mật và chạy local
 

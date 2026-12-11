@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
-import { readSettings, envToken, isLocalMode, localEncryptionKey } from '@/lib/settings-store';
+import { readSettings, envToken, envDefaultSettings, isLocalMode, localEncryptionKey } from '@/lib/settings-store';
 
 export class JiraError extends Error {
   status: number;
@@ -82,10 +82,10 @@ export async function getOwnerKey(): Promise<string> {
 }
 
 export function defaultEmail(): string {
-  return process.env.JIRA_EMAIL ?? '';
+  return envDefaultSettings().jiraEmail;
 }
 export function defaultBaseUrl(): string {
-  return (process.env.JIRA_BASE_URL ?? 'https://strongtie.atlassian.net').replace(/\/+$/, '');
+  return envDefaultSettings().baseUrl;
 }
 
 export function normalizeBaseUrl(input?: string | null): string | null {
@@ -102,12 +102,22 @@ export function normalizeBaseUrl(input?: string | null): string | null {
 export async function getJiraConfig(): Promise<JiraConfig> {
   const ownerKey = await getOwnerKey();
   const row = await readSettings(ownerKey);
+  const envDefaults = envDefaultSettings();
   const token = decrypt(row?.tokenEncrypted) ?? envToken();
-  const email = row?.jiraEmail ?? defaultEmail();
-  if (!token || !email) {
+  const email = row?.jiraEmail || envDefaults.jiraEmail;
+  const baseUrl = row?.baseUrl || envDefaults.baseUrl;
+  if (!token || !email || !baseUrl) {
     throw new JiraError('Chưa cấu hình JIRA API token. Vui lòng vào trang Cài đặt để nhập token.', 412, 'NOT_CONFIGURED');
   }
-  return { ownerKey, baseUrl: row?.baseUrl ?? defaultBaseUrl(), email, token, pinnedProjects: row?.pinnedProjects ?? [], teamEmails: row?.teamEmails ?? [], teamProfiles: row?.teamProfiles ?? {} };
+  return {
+    ownerKey,
+    baseUrl,
+    email,
+    token,
+    pinnedProjects: row?.pinnedProjects ?? envDefaults.pinnedProjects,
+    teamEmails: row?.teamEmails ?? envDefaults.teamEmails,
+    teamProfiles: row?.teamProfiles ?? envDefaults.teamProfiles,
+  };
 }
 
 // ---------- HTTP ----------

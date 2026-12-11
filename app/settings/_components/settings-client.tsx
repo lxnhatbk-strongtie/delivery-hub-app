@@ -35,6 +35,7 @@ const teamToText = (emails: string[], profiles: Profiles) =>
 
 type Result = { ok: boolean; text: string } | null
 type Preview = { source: 'emails' | 'category'; matched: number; requested: number; projects: { key: string; name: string }[] }
+type SettingsTab = 'jira' | 'smartsheet' | 'team'
 
 function Badge({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: ReactNode }) {
   return (
@@ -113,10 +114,31 @@ export function SettingsClient() {
   const [jiraResult, setJiraResult] = useState<Result>(null)
   const [ssResult, setSsResult] = useState<Result>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [activeTab, setActiveTab] = useState<SettingsTab>('jira')
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const hash = window.location.hash.replace(/^#/, '')
+      if (hash === 'jira' || hash === 'smartsheet' || hash === 'team') {
+        setActiveTab(hash)
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  const selectTab = (tab: SettingsTab) => {
+    setActiveTab(tab)
+    window.history.replaceState(null, '', `#${tab}`)
+  }
 
   const load = async () => {
     try {
       const s = await fetchJson<Settings>('/api/settings')
+      const hash = window.location.hash.replace(/^#/, '')
+      if (hash === 'jira' || hash === 'smartsheet' || hash === 'team') {
+        setActiveTab(hash)
+      }
       setSettings(s)
       setEmail(s?.jiraEmail ?? '')
       setBaseUrl(s?.baseUrl ?? '')
@@ -218,11 +240,13 @@ export function SettingsClient() {
   if (!settings) return <LoadingState label={vi ? 'Đang tải cài đặt...' : 'Loading settings...'} />
 
   const ssSaved = settings.smartsheetSource === 'saved'
+  const ssEnv = settings.smartsheetSource === 'env'
+  const ssConfigured = ssSaved || ssEnv
   const dirtyLabel = vi ? 'Chưa lưu' : 'Unsaved'
-  const nav = [
-    { id: 'jira', label: 'JIRA', dirty: jiraDirty },
-    { id: 'smartsheet', label: 'Smartsheet', dirty: ssDirty },
-    { id: 'team', label: vi ? 'Team' : 'Team', dirty: teamDirty },
+  const nav: { id: SettingsTab; label: string; icon: ReactNode; dirty: boolean }[] = [
+    { id: 'jira', label: 'JIRA', icon: <Globe className="h-4 w-4" />, dirty: jiraDirty },
+    { id: 'smartsheet', label: 'Smartsheet', icon: <Sheet className="h-4 w-4" />, dirty: ssDirty },
+    { id: 'team', label: 'Team', icon: <Users className="h-4 w-4" />, dirty: teamDirty },
   ]
 
   return (
@@ -234,17 +258,40 @@ export function SettingsClient() {
           : 'Connect JIRA and Smartsheet and define the Engineering Technology team. Tokens are encrypted on this machine and never sent back to the browser. Each section saves on its own.'}
       />
 
-      <nav className="no-print sticky top-0 z-10 -mx-1 flex gap-1 rounded-lg bg-background/90 p-1 backdrop-blur" aria-label={vi ? 'Mục cài đặt' : 'Settings sections'}>
-        {nav.map((n) => (
-          <a key={n.id} href={`#${n.id}`} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-            {n.label}
-            {n.dirty && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label={dirtyLabel} />}
-          </a>
-        ))}
-      </nav>
+      <div
+        role="tablist"
+        aria-label={vi ? 'Mục cài đặt' : 'Settings sections'}
+        className="no-print inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1"
+      >
+        {nav.map((n) => {
+          const active = activeTab === n.id
+          return (
+            <button
+              key={n.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`panel-${n.id}`}
+              id={`tab-${n.id}`}
+              onClick={() => selectTab(n.id)}
+              className={cn(
+                'flex items-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors',
+                active
+                  ? 'bg-background text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:bg-background/50 hover:text-foreground',
+              )}
+            >
+              {n.icon}
+              <span>{n.label}</span>
+              {n.dirty && <span className="h-2 w-2 rounded-full bg-amber-500" aria-label={dirtyLabel} />}
+            </button>
+          )
+        })}
+      </div>
 
       {/* JIRA */}
-      <form onSubmit={saveJira}>
+      {activeTab === 'jira' && (
+      <form id="panel-jira" role="tabpanel" aria-labelledby="tab-jira" onSubmit={saveJira}>
         <Section
           id="jira" icon={<Globe className="h-5 w-5" />} title={vi ? 'Kết nối JIRA' : 'JIRA connection'}
           desc={vi ? 'Dùng để đọc dữ liệu dự án và cập nhật issue từ Report.' : 'Used to read project data and update issues from Report.'}
@@ -254,9 +301,6 @@ export function SettingsClient() {
             <>
               <Button type="submit" loading={busy === 'jira'} disabled={!jiraDirty}><Save className="mr-2 h-4 w-4" />{vi ? 'Lưu' : 'Save'}</Button>
               <Button type="button" variant="outline" onClick={testJira} loading={busy === 'test-jira'}><PlugZap className="mr-2 h-4 w-4" />{vi ? 'Kiểm tra kết nối' : 'Test connection'}</Button>
-              {(settings.source === 'db' || settings.source === 'memory') && (
-                <Button type="button" variant="ghost" className="ml-auto text-destructive hover:text-destructive" onClick={() => remove('jira')}><Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa JIRA token' : 'Remove JIRA token'}</Button>
-              )}
             </>
           }
         >
@@ -265,21 +309,30 @@ export function SettingsClient() {
               <Label htmlFor="baseUrl">JIRA URL</Label>
               <div className="relative">
                 <Globe className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="baseUrl" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://strongtie.atlassian.net" className="pl-10" required />
+                <Input id="baseUrl" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://your-domain.atlassian.net" className="pl-10" required />
               </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="email">{vi ? 'Email đăng nhập JIRA' : 'JIRA account email'}</Label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@strongtie.com" className="pl-10" required />
+                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" className="pl-10" required />
               </div>
             </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="token">API token {settings.tokenLast4 && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
-            <TokenInput id="token" value={token} onChange={setToken} show={showToken} onToggle={() => setShowToken((v) => !v)} lang={lang}
-              placeholder={settings.tokenLast4 ? `••••••••${settings.tokenLast4}` : (vi ? 'Dán API token vào đây' : 'Paste your API token here')} />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <TokenInput id="token" value={token} onChange={setToken} show={showToken} onToggle={() => setShowToken((v) => !v)} lang={lang}
+                  placeholder={settings.tokenLast4 ? `••••••••${settings.tokenLast4}` : (vi ? 'Dán API token vào đây' : 'Paste your API token here')} />
+              </div>
+              {(settings.source === 'db' || settings.source === 'memory') && (
+                <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => remove('jira')}>
+                  <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa JIRA token' : 'Remove JIRA token'}
+                </Button>
+              )}
+            </div>
             <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
               {vi ? 'Tạo API token tại Atlassian' : 'Create an API token on Atlassian'} <ExternalLink className="h-3 w-3" />
             </a>
@@ -287,32 +340,44 @@ export function SettingsClient() {
           <ResultBox r={jiraResult} />
         </Section>
       </form>
+      )}
 
       {/* Smartsheet */}
-      <form onSubmit={saveSmartsheet}>
+      {activeTab === 'smartsheet' && (
+      <form id="panel-smartsheet" role="tabpanel" aria-labelledby="tab-smartsheet" onSubmit={saveSmartsheet}>
         <Section
           id="smartsheet" icon={<Sheet className="h-5 w-5" />} title="Smartsheet"
           desc={vi ? 'Dùng cho trang Phản hồi khách hàng.' : 'Used by the Customer Feedback page.'}
           dirty={ssDirty} dirtyLabel={dirtyLabel}
-          badge={ssSaved ? <Badge tone="ok">{vi ? 'Token riêng' : 'Own token'} ••••{settings.smartsheetLast4}</Badge> : <Badge tone="warn">{vi ? 'Chưa có token' : 'No token'}</Badge>}
+          badge={ssSaved
+            ? <Badge tone="ok">{vi ? 'Token riêng' : 'Own token'} ••••{settings.smartsheetLast4}</Badge>
+            : ssEnv
+              ? <Badge tone="ok">{vi ? 'Từ .env.local' : 'From .env.local'}{settings.smartsheetLast4 ? ` ••••${settings.smartsheetLast4}` : ''}</Badge>
+              : <Badge tone="warn">{vi ? 'Chưa có token' : 'No token'}</Badge>}
           footer={
             <>
               <Button type="submit" loading={busy === 'ss'} disabled={!ssDirty}><Save className="mr-2 h-4 w-4" />{vi ? 'Lưu' : 'Save'}</Button>
               <Button type="button" variant="outline" onClick={testSs} loading={busy === 'test-ss'}><PlugZap className="mr-2 h-4 w-4" />{vi ? 'Kiểm tra kết nối' : 'Test connection'}</Button>
-              {ssSaved && (
-                <Button type="button" variant="ghost" className="ml-auto text-destructive hover:text-destructive" onClick={() => remove('smartsheet')}><Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa Smartsheet token' : 'Remove Smartsheet token'}</Button>
-              )}
             </>
           }
         >
           <div className="space-y-2">
-            <Label htmlFor="ssToken">API token {ssSaved && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
-            <TokenInput id="ssToken" value={ssToken} onChange={setSsToken} show={showSsToken} onToggle={() => setShowSsToken((v) => !v)} lang={lang}
-              placeholder={ssSaved ? `••••••••${settings.smartsheetLast4}` : (vi ? 'Dán Smartsheet API token vào đây' : 'Paste your Smartsheet API token here')} />
+            <Label htmlFor="ssToken">API token {ssConfigured && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <TokenInput id="ssToken" value={ssToken} onChange={setSsToken} show={showSsToken} onToggle={() => setShowSsToken((v) => !v)} lang={lang}
+                  placeholder={ssConfigured && settings.smartsheetLast4 ? `••••••••${settings.smartsheetLast4}` : (vi ? 'Dán Smartsheet API token vào đây' : 'Paste your Smartsheet API token here')} />
+              </div>
+              {ssSaved && (
+                <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => remove('smartsheet')}>
+                  <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa Smartsheet token' : 'Remove Smartsheet token'}
+                </Button>
+              )}
+            </div>
             <a href="https://help.smartsheet.com/articles/2482389-generate-API-key" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
               {vi ? 'Tạo API token tại Smartsheet' : 'Create an API token on Smartsheet'} <ExternalLink className="h-3 w-3" />
             </a>
-            {!ssSaved && <p className="text-xs text-muted-foreground">{vi ? 'Chưa có token — trang Phản hồi khách hàng cần token này. Token chỉ lưu trong app, không đọc từ .env.local.' : 'No token yet — the Customer Feedback page needs one. The token is stored in the app only, not read from .env.local.'}</p>}
+            {!ssConfigured && <p className="text-xs text-muted-foreground">{vi ? 'Chưa có token — nhập token tại đây hoặc cấu hình SMARTSHEET_TOKEN trong .env.local.' : 'No token yet — enter one here or configure SMARTSHEET_TOKEN in .env.local.'}</p>}
           </div>
           <ResultBox r={ssResult} />
 
@@ -320,7 +385,7 @@ export function SettingsClient() {
             <div>
               <Label>{vi ? 'Smartsheet page IDs' : 'Smartsheet page IDs'}</Label>
               <p className="mt-1 text-xs text-muted-foreground">
-                {vi ? 'Danh sách sheet feedback mặc định (FD, RWS, PBS, PFD, ACE) — sửa, xóa hoặc thêm sheet mới. Page ID là dãy số trong Properties của sheet trên Smartsheet. Tên hiển thị có thể để trống.' : 'Default feedback sheets (FD, RWS, PBS, PFD, ACE) — edit, remove or add new ones. The ID is the number in the sheet’s Properties on Smartsheet. Display name is optional.'}
+                {vi ? 'Danh sách sheet feedback (có thể khai báo mặc định qua SMARTSHEET_SHEETS trong .env.local) — sửa, xóa hoặc thêm sheet mới. Page ID là dãy số trong Properties của sheet trên Smartsheet. Tên hiển thị có thể để trống.' : 'Feedback sheets (defaults can be configured via SMARTSHEET_SHEETS in .env.local) — edit, remove or add new ones. The ID is the number in the sheet’s Properties on Smartsheet. Display name is optional.'}
               </p>
             </div>
             {sheets.length === 0 && <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">{vi ? 'Chưa có sheet nào.' : 'No sheets.'}</p>}
@@ -340,9 +405,11 @@ export function SettingsClient() {
           </div>
         </Section>
       </form>
+      )}
 
       {/* Team */}
-      <form onSubmit={saveTeam}>
+      {activeTab === 'team' && (
+      <form id="panel-team" role="tabpanel" aria-labelledby="tab-team" onSubmit={saveTeam}>
         <Section
           id="team" icon={<Users className="h-5 w-5" />} title="Engineering Technology team"
           desc={vi ? 'Xác định dự án của team cho mục Upcoming releases ở trang Tổng quan.' : 'Defines the team’s projects for Upcoming releases on the Overview page.'}
@@ -359,7 +426,7 @@ export function SettingsClient() {
             <Label htmlFor="teamEmails">{vi ? 'Email thành viên' : 'Member emails'}</Label>
             <textarea id="teamEmails" value={teamText} onChange={(e) => { setTeamText(e.target.value); setPreview(null) }} rows={6} spellCheck={false}
               aria-invalid={badEmails.length > 0}
-              placeholder={'name1@strongtie.com | Senior Software Product Engineer | HCMC\nname2@strongtie.com'}
+              placeholder={'name1@company.com | Senior Engineer | HCMC\nname2@company.com'}
               className={cn('w-full rounded-md border bg-background px-3 py-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-ring', badEmails.length > 0 && 'border-destructive')} />
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-muted-foreground">{vi ? 'Mỗi dòng một thành viên: email | chức danh | vị trí (chức danh và vị trí không bắt buộc). Thứ tự dòng = thứ tự thẻ trong tab Team.' : 'One member per line: email | title | location (title and location optional). Line order = card order in the Team tab.'}</span>
@@ -386,6 +453,7 @@ export function SettingsClient() {
           )}
         </Section>
       </form>
+      )}
 
       <div className="flex items-start gap-3 rounded-lg bg-card p-5 text-sm text-muted-foreground shadow-sm">
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
