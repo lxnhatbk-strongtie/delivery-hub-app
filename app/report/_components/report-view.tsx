@@ -14,10 +14,12 @@ import { cn } from '@/lib/utils'
 import { fmtVN, isoWeek } from '@/lib/week'
 import { CumulativeChart, CumulativePoint } from './cumulative-chart'
 import { StatusPieChart } from './status-pie-chart'
+import { ReleaseNotesModal, ReleaseReadinessCard, ReportActionsBar } from './release-readiness'
 
 export type ReportIssue = {
   key: string; summary: string; status: string; stage: Stage; priority: string; assignee: string; dueDate: string | null;
-  project: string; issueType: string; doneAt: string | null; fixVersions: string[]; reasons?: string[];
+  project: string; issueType: string; doneAt: string | null; statusChanged?: string | null; updated?: string | null; created?: string | null;
+  fixVersions: string[]; reasons?: string[];
   parent?: { key: string; summary: string } | null
 }
 type VersionInfo = { name: string; project: string; releaseDate: string | null; released: boolean; overdue: boolean; done: number; total: number; pct: number }
@@ -167,7 +169,8 @@ function StageList({ stage, list, r, lang, onIssueSaved }: { stage: Stage; list:
   const vi = lang === 'vi'
   const rows: IssueRowData[] = list.map((i) => ({
     key: i.key, summary: i.summary, assignee: i.assignee, priority: i.priority, status: i.status, stage,
-    due: stage === 'done' ? i.doneAt : i.dueDate, project: i.project, type: i.issueType, parent: i.parent ?? null,
+    due: stage === 'done' ? i.doneAt : i.dueDate, updated: i.updated, statusChanged: i.statusChanged,
+    project: i.project, type: i.issueType, parent: i.parent ?? null,
   }))
   return <IssueTable rows={rows} baseUrl={r.baseUrl} lang={lang} showProject={r.projects.length > 1} editable onIssueSaved={onIssueSaved} empty={vi ? 'Không có issue nào ở trạng thái này.' : 'No issues in this status.'} />
 }
@@ -244,10 +247,11 @@ function UatTracker({ r, lang, onIssueSaved }: { r: Report; lang: Lang; onIssueS
   )
 }
 
-export function ReportView({ report: r, names, onIssueSaved }: { report: Report; names: Map<string, string>; onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void }) {
+export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { report: Report; names: Map<string, string>; onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void; onOpenCreate?: () => void }) {
   const { lang } = useLanguage()
   const vi = lang === 'vi'
   const [picked, setPicked] = useState<{ id: string; stage: Stage } | null>(null)
+  const [notesOpen, setNotesOpen] = useState(false)
   const active = picked?.id === r.generatedAt ? picked.stage : biggestStage(r.stages)
   const setActive = (stage: Stage) => setPicked({ id: r.generatedAt, stage })
   const total = totalOf(r.stages)
@@ -262,10 +266,15 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
   return (
     <div className="space-y-4">
       <div className="print-card rounded-lg bg-card p-5 shadow-sm">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
-        </p>
-        <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
+          </div>
+          <ReportActionsBar report={r} names={names} lang={lang} onOpenCreate={onOpenCreate} onOpenNotes={() => setNotesOpen(true)} />
+        </div>
         <div className="no-print mt-2 flex flex-wrap gap-2">
           {r.projects.map((k) => (
             <a
@@ -307,6 +316,8 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
           <StagePipeline counts={r.stages} lang={lang} active={active} onSelect={setActive} />
         </div>
       </div>
+
+      <ReleaseReadinessCard report={r} lang={lang} />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="xl:col-span-7">
@@ -396,6 +407,8 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
           ? '"Ready to Launch" được tính là Done. "Vướng mắc" gồm issue có trạng thái/nhãn Blocked/On hold, ưu tiên Blocker hoặc đã quá due date.'
           : '"Ready to Launch" counts as Done. "Blockers" include issues with Blocked/On hold status or label, Blocker priority, or past due date.'}
       </p>
+
+      <ReleaseNotesModal open={notesOpen} onClose={() => setNotesOpen(false)} report={r} names={names} lang={lang} />
     </div>
   )
 }

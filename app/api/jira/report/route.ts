@@ -12,7 +12,8 @@ function slim(i: JiraIssue) {
   return {
     key: i.key, summary: i.summary, status: i.status, stage: classifyStage(i.status, i.statusCategory), priority: i.priority,
     assignee: i.assignee, dueDate: i.dueDate, project: i.project, issueType: i.issueType,
-    doneAt: i.statusChanged ?? i.updated, fixVersions: i.fixVersions, parent: i.parent,
+    doneAt: i.statusChanged ?? i.updated, statusChanged: i.statusChanged, updated: i.updated, created: i.created,
+    fixVersions: i.fixVersions, parent: i.parent,
   };
 }
 

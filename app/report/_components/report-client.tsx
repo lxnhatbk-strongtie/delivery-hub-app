@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, ChevronsUpDown, Search } from 'lucide-react'
+import { Bookmark, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { LoadingState, StatusMessage } from '@/components/status-message'
+import { CreateJiraModal } from '@/components/create-jira-modal'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson, Project, Settings } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
@@ -20,7 +21,15 @@ import { updateReportIssue } from './report-status-update'
 import { ReleasePair, ReleasePicker, loadProjectVersions, pickDefault } from './release-picker'
 
 export type Mode = 'week' | 'month' | 'release'
+type ReportPreset = {
+  id: string
+  name: string
+  mode: Mode
+  projects: string[]
+  pairs: ReleasePair[]
+}
 const RELEASE_SELECTION_KEY = 'jira-release-report-selection'
+const PRESETS_KEY = 'delivery-hub-report-presets'
 
 function monthStart(ymd: string): string {
   const d = parseYmd(ymd) ?? new Date()
@@ -45,6 +54,10 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
   const [setupError, setSetupError] = useState<unknown>(null)
   const [pickerQuery, setPickerQuery] = useState('')
   const [selectionReady, setSelectionReady] = useState(false)
+  const [presets, setPresets] = useState<ReportPreset[]>([])
+  const [presetName, setPresetName] = useState('')
+  const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
+  const [createOpen, setCreateOpen] = useState(false)
   const selectionEdited = useRef(false)
   const storageAvailable = useRef(true)
   const statusTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
@@ -137,6 +150,61 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
 
   useEffect(() => { generate() }, [generate])
 
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => {
+      if (!alive) return
+      try {
+        const raw = localStorage.getItem(PRESETS_KEY)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (Array.isArray(parsed)) setPresets(parsed)
+        }
+      } catch {
+        // ignore storage errors
+      }
+    })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => {
+    if (!autoRefreshMin) return
+    const id = setInterval(() => { generate(true) }, autoRefreshMin * 60_000)
+    return () => clearInterval(id)
+  }, [autoRefreshMin, generate])
+
+  const persistPresets = (next: ReportPreset[]) => {
+    setPresets(next)
+    try { localStorage.setItem(PRESETS_KEY, JSON.stringify(next)) } catch {}
+  }
+
+  const savePreset = () => {
+    const name = presetName.trim()
+    if (!name) return
+    const next: ReportPreset = {
+      id: `${Date.now()}`,
+      name,
+      mode,
+      projects: selected,
+      pairs: validPairs,
+    }
+    persistPresets([next, ...presets].slice(0, 20))
+    setPresetName('')
+    toast.success(vi ? `Đã lưu bộ lọc "${name}".` : `Saved preset "${name}".`)
+  }
+
+  const applyPreset = (p: ReportPreset) => {
+    selectionEdited.current = true
+    setMode(p.mode)
+    if (p.mode === 'release') setPairs(p.pairs)
+    else setSelected(p.projects)
+    toast.success(vi ? `Đã mở "${p.name}".` : `Loaded "${p.name}".`)
+  }
+
+  const deletePreset = (id: string) => {
+    persistPresets(presets.filter((p) => p.id !== id))
+  }
+
   const names = useMemo(() => new Map(projects.map((p) => [p.key, p.name])), [projects])
   const filteredProjects = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase()
@@ -201,7 +269,82 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
               </button>
             ))}
           </div>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+                  <Bookmark className="h-3.5 w-3.5" />
+                  {vi ? 'Bộ lọc đã lưu' : 'Presets'}
+                  {presets.length > 0 && <span className="rounded-full bg-muted px-1.5 font-mono text-[10px]">{presets.length}</span>}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-3" align="end">
+                <div className="space-y-2.5 text-xs">
+                  <div className="font-semibold">{vi ? 'Lưu cấu hình báo cáo hiện tại' : 'Save current report view'}</div>
+                  <div className="flex gap-1.5">
+                    <Input
+                      value={presetName}
+                      onChange={(e) => setPresetName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') savePreset() }}
+                      placeholder={vi ? 'VD: Release tháng này...' : 'e.g. Monthly release...'}
+                      className="h-8 text-xs"
+                    />
+                    <Button type="button" size="sm" className="h-8 shrink-0" onClick={savePreset} disabled={!presetName.trim()}>
+                      {vi ? 'Lưu' : 'Save'}
+                    </Button>
+                  </div>
+                  <div className="border-t pt-2">
+                    {presets.length === 0 ? (
+                      <p className="py-2 text-center text-muted-foreground">{vi ? 'Chưa có bộ lọc nào được lưu.' : 'No saved presets yet.'}</p>
+                    ) : (
+                      <ul className="max-h-56 space-y-1 overflow-y-auto">
+                        {presets.map((p) => (
+                          <li key={p.id} className="flex items-center justify-between gap-1 rounded px-2 py-1.5 hover:bg-accent">
+                            <button type="button" onClick={() => applyPreset(p)} className="min-w-0 flex-1 text-left">
+                              <div className="truncate font-medium">{p.name}</div>
+                              <div className="truncate text-[10px] text-muted-foreground">
+                                {p.mode === 'release'
+                                  ? p.pairs.map((x) => `${x.project}:${x.version}`).join(', ')
+                                  : `${p.mode} · ${p.projects.join(', ')}`}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deletePreset(p.id)}
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                              title={vi ? 'Xóa' : 'Delete'}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            <label className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-2 text-xs text-muted-foreground" title={vi ? 'Tự động làm mới báo cáo' : 'Auto-refresh report'}>
+              <Clock className="h-3.5 w-3.5" />
+              <select
+                value={autoRefreshMin}
+                onChange={(e) => setAutoRefreshMin(Number(e.target.value))}
+                className="bg-transparent text-xs font-medium text-foreground focus:outline-none"
+                aria-label={vi ? 'Tự động làm mới' : 'Auto-refresh'}
+              >
+                <option value={0}>{vi ? 'Tự làm mới: Tắt' : 'Auto: Off'}</option>
+                <option value={5}>5m</option>
+                <option value={15}>15m</option>
+              </select>
+            </label>
+
+            {report?.generatedAt && (
+              <span className="hidden text-xs text-muted-foreground sm:inline" title={new Date(report.generatedAt).toLocaleString()}>
+                {vi ? 'Lúc' : 'At'} {new Date(report.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
+
             <RefreshButton iconOnly label={vi ? 'Làm mới' : 'Refresh'} onRefresh={() => generate(true)} loading={loading} disabled={mode === 'release' ? validPairs.length === 0 : selected.length === 0} />
           </div>
         </div>
@@ -311,8 +454,22 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
       ) : error ? (
         <StatusMessage error={error} onRetry={() => generate(true)} />
       ) : report ? (
-        <ReportView report={report} names={names} onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)} />
+        <ReportView
+          report={report}
+          names={names}
+          onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)}
+          onOpenCreate={() => setCreateOpen(true)}
+        />
       ) : null}
+
+      <CreateJiraModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        lang={lang}
+        defaultProject={mode === 'release' ? (validPairs[0]?.project ?? '') : (selected[0] ?? '')}
+        defaultVersion={mode === 'release' ? (validPairs[0]?.version ?? '') : ''}
+        onCreated={() => generate(true)}
+      />
     </div>
   )
 }

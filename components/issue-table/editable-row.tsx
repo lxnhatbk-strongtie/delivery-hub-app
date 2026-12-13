@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { ExternalLink, Loader2, Send } from 'lucide-react'
+import { ExternalLink, Loader2, PanelRightOpen, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { TypeIcon } from '@/components/issue-badges'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -10,7 +10,7 @@ import { classifyStage, issueUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { AssigneeSelect } from './assignee-select'
 import { ParentSelect } from './parent-select'
-import { assigneeLabel, callJira, priorityStyle, selectCls, type IssueRowData, type Options } from './shared'
+import { AgingBadge, assigneeLabel, callJira, ghostInputCls, priorityStyle, selectCls, type IssueRowData, type Options } from './shared'
 
 export function EditableRow({
   r,
@@ -23,6 +23,8 @@ export function EditableRow({
   selectable,
   selected,
   onSelect,
+  onOpenDetail,
+  compact = false,
 }: {
   r: IssueRowData
   baseUrl: string
@@ -34,6 +36,8 @@ export function EditableRow({
   selectable: boolean
   selected: boolean
   onSelect: (key: string, on: boolean) => void
+  onOpenDetail?: (key: string) => void
+  compact?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [optsLoading, setOptsLoading] = useState(false)
@@ -89,19 +93,36 @@ export function EditableRow({
     }
   }
 
+  const pad = compact ? 'py-1' : 'py-2'
+
   return (
-    <tr className={cn('border-b last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
+    <tr className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
       {selectable && (
-        <td className="px-2 py-2 align-top">
+        <td className={cn('px-2 align-top', pad)}>
           <input type="checkbox" className="mt-1.5 h-4 w-4 cursor-pointer accent-primary" checked={selected} onChange={(e) => onSelect(r.key, e.target.checked)} aria-label={r.key} />
         </td>
       )}
-      <td className="w-6 px-1.5 py-2 align-top"><TypeIcon type={r.type} /></td>
-      <td className="w-[92px] whitespace-nowrap px-2 py-2 align-top"><IssueKeyLink baseUrl={baseUrl} issueKey={r.key} /></td>
-      {showProject && <td className="whitespace-nowrap px-2 py-2 align-top font-mono text-xs text-muted-foreground">{r.project}</td>}
-      <td className="min-w-[240px] px-2 py-2 align-top">
+      <td className={cn('w-6 px-1.5 align-top', pad)}><TypeIcon type={r.type} /></td>
+      <td className={cn('w-[108px] whitespace-nowrap px-2 align-top', pad)}>
+        <div className="flex items-center gap-1">
+          <IssueKeyLink baseUrl={baseUrl} issueKey={r.key} />
+          {onOpenDetail && (
+            <button
+              type="button"
+              onClick={() => onOpenDetail(r.key)}
+              title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
+              className="rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+              aria-label={vi ? `Xem chi tiết ${r.key}` : `View details ${r.key}`}
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </td>
+      {showProject && <td className={cn('whitespace-nowrap px-2 align-top font-mono text-xs text-muted-foreground', pad)}>{r.project}</td>}
+      <td className={cn('min-w-[240px] px-2 align-top', pad)}>
         <input
-          className={cn(selectCls, 'text-sm')}
+          className={cn(ghostInputCls, 'text-sm font-normal text-foreground')}
           value={summary}
           disabled={busy}
           onChange={(e) => setSummary(e.target.value)}
@@ -113,7 +134,7 @@ export function EditableRow({
           }}
         />
       </td>
-      <td className="w-[144px] px-2 py-2 align-top">
+      <td className={cn('w-[144px] px-2 align-top', pad)}>
         <div className="w-[144px]" title={r.status}>
           <select className={cn(selectCls, 'min-w-0 truncate border px-1.5 text-[11px] font-semibold uppercase tracking-tight', statusColor(r.status))} disabled={busy} value="" onFocus={loadOpts} onMouseDown={loadOpts}
             onChange={(e) => {
@@ -123,9 +144,10 @@ export function EditableRow({
             <option value="" className="bg-background text-foreground">{r.status}{opts ? '' : ' ▾'}</option>
             {opts?.transitions.map((t) => <option key={t.id} value={t.id} className="bg-background normal-case text-foreground">{t.name}</option>)}
           </select>
+          <AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} />
         </div>
       </td>
-      <td className="w-[116px] px-2 py-2 align-top">
+      <td className={cn('w-[116px] px-2 align-top', pad)}>
         <div className="flex w-[116px]">
           <AssigneeSelect
             currentName={assigneeLabel(r.assignee, lang)}
@@ -141,9 +163,9 @@ export function EditableRow({
           />
         </div>
       </td>
-      <td className="w-[104px] px-2 py-2 align-top">
+      <td className={cn('w-[104px] px-2 align-top', pad)}>
         <div className="relative w-[104px]" title={r.priority}>
-          <select className={cn(selectCls, 'min-w-0 appearance-none pl-6 pr-1 font-medium', priorityStyle(r.priority).color)} disabled={busy} value={opts?.priorities.includes(r.priority) ? r.priority : ''} onFocus={loadOpts} onMouseDown={loadOpts}
+          <select className={cn(ghostInputCls, 'min-w-0 appearance-none pl-6 pr-1 font-medium', priorityStyle(r.priority).color)} disabled={busy} value={opts?.priorities.includes(r.priority) ? r.priority : ''} onFocus={loadOpts} onMouseDown={loadOpts}
             onChange={(e) => save({ priority: e.target.value }, { priority: e.target.value })}>
             {!opts?.priorities.includes(r.priority) && <option value="">{r.priority}</option>}
             {opts?.priorities.map((p) => <option key={p} value={p} className="text-foreground">{p}</option>)}
@@ -151,7 +173,7 @@ export function EditableRow({
           {(() => { const { Icon } = priorityStyle(r.priority); return <Icon className={cn('pointer-events-none absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2', priorityStyle(r.priority).color)} strokeWidth={3} /> })()}
         </div>
       </td>
-      <td className="w-[220px] px-2 py-2 align-top">
+      <td className={cn('w-[220px] px-2 align-top', pad)}>
         <div className="flex w-[220px] items-center gap-1">
           <ParentSelect
             value={r.parent}
@@ -178,11 +200,11 @@ export function EditableRow({
           )}
         </div>
       </td>
-      {showDaysLate && <td className="px-2 py-2 text-right align-top font-mono text-destructive">{r.days_late ?? 0}</td>}
-      <td className="w-[160px] min-w-[155px] px-2 py-2 align-top">
+      {showDaysLate && <td className={cn('px-2 text-right align-top font-mono text-destructive', pad)}>{r.days_late ?? 0}</td>}
+      <td className={cn('w-[160px] min-w-[155px] px-2 align-top', pad)}>
         <div className="flex items-center gap-1">
           <input
-            className={cn(selectCls, 'min-w-0')}
+            className={cn(ghostInputCls, 'min-w-0')}
             value={comment}
             disabled={busy}
             placeholder={vi ? 'Viết comment…' : 'Write a comment…'}

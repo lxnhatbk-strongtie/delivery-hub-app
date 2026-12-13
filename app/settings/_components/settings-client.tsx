@@ -1,7 +1,7 @@
 'use client'
 
 import { ReactNode, useEffect, useMemo, useState } from 'react'
-import { AlertCircle, CheckCircle2, ExternalLink, Eye, EyeOff, Globe, KeyRound, Mail, Plus, PlugZap, Save, Search, ShieldCheck, Sheet, Trash2, Users, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Download, ExternalLink, Eye, EyeOff, FileUp, Globe, KeyRound, Mail, Plus, PlugZap, Save, Search, ShieldCheck, Sheet, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,9 @@ import { Label } from '@/components/ui/label'
 import { LoadingState } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson, Settings } from '@/lib/api-client'
+import { buildEnvTemplate } from '@/lib/env-import'
 import { cn } from '@/lib/utils'
+import { AppliedEnvPayload, EnvImportModal } from './env-import-modal'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 type Profiles = Record<string, { title?: string; location?: string }>
@@ -115,6 +117,7 @@ export function SettingsClient() {
   const [ssResult, setSsResult] = useState<Result>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [activeTab, setActiveTab] = useState<SettingsTab>('jira')
+  const [importOpen, setImportOpen] = useState(false)
 
   useEffect(() => {
     const onHashChange = () => {
@@ -237,6 +240,32 @@ export function SettingsClient() {
     }
   }
 
+  const exportTemplate = () => {
+    const content = buildEnvTemplate({
+      baseUrl: baseUrl || settings?.baseUrl,
+      pinnedProjects: settings?.pinnedProjects ?? [],
+      sheets: sheets.filter((s) => s.sheetId),
+      teamEmails: emails,
+      teamProfiles: parsedTeam.profiles,
+    })
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'delivery-hub-template.env'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    toast.success(vi ? 'Đã tải file mẫu (không chứa API Token cá nhân).' : 'Template downloaded (no personal API tokens included).')
+  }
+
+  const applyEnvToForm = (p: AppliedEnvPayload) => {
+    if (p.baseUrl) setBaseUrl(p.baseUrl)
+    if (p.jiraEmail) setEmail(p.jiraEmail)
+    if (p.apiToken) setToken(p.apiToken)
+    if (p.smartsheetToken) setSsToken(p.smartsheetToken)
+    if (p.sheets) setSheets(p.sheets)
+    if (p.teamEmails) setTeamText(teamToText(p.teamEmails, p.teamProfiles ?? {}))
+  }
+
   if (!settings) return <LoadingState label={vi ? 'Đang tải cài đặt...' : 'Loading settings...'} />
 
   const ssSaved = settings.smartsheetSource === 'saved'
@@ -256,7 +285,35 @@ export function SettingsClient() {
         description={vi
           ? 'Kết nối JIRA và Smartsheet, và khai báo team Engineering Technology. Token được mã hóa trên máy cá nhân và không bao giờ gửi về trình duyệt. Mỗi mục lưu riêng.'
           : 'Connect JIRA and Smartsheet and define the Engineering Technology team. Tokens are encrypted on this machine and never sent back to the browser. Each section saves on its own.'}
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={exportTemplate} title={vi ? 'Tải file .env mẫu không gồm token để chia sẻ cho đồng nghiệp' : 'Download a token-free .env template to share with teammates'}>
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              {vi ? 'Xuất file mẫu' : 'Export Template'}
+            </Button>
+            <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
+              <FileUp className="mr-1.5 h-3.5 w-3.5" />
+              {vi ? 'Import từ .env' : 'Import .env'}
+            </Button>
+          </>
+        }
       />
+
+      {!settings.configured && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2.5">
+            <FileUp className="h-4 w-4 shrink-0 text-primary" />
+            <span>
+              {vi
+                ? 'Thiết lập nhanh? Kéo thả hoặc dán file .env của bạn để tự động điền toàn bộ JIRA, Smartsheet & Team.'
+                : 'Quick setup? Drop or paste your .env file to populate JIRA, Smartsheet & Team settings at once.'}
+            </span>
+          </div>
+          <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
+            {vi ? 'Import .env ngay' : 'Import .env now'}
+          </Button>
+        </div>
+      )}
 
       <div
         role="tablist"
@@ -466,6 +523,14 @@ export function SettingsClient() {
           </p>
         </div>
       </div>
+      <EnvImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        lang={lang}
+        currentSettings={settings}
+        onFillForm={applyEnvToForm}
+        onSaved={load}
+      />
     </div>
   )
 }

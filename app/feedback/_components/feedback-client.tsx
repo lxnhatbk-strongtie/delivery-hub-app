@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Loader2, Paperclip, RotateCcw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, Paperclip, Plus, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -10,8 +10,10 @@ import { Input } from '@/components/ui/input'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { CreateJiraModal } from '@/components/create-jira-modal'
 import { fetchJson } from '@/lib/api-client'
 import { FEEDBACK_STATUSES, FeedbackStatus } from '@/lib/feedback-apps'
+import { Stage, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
 
@@ -20,10 +22,18 @@ type Item = {
   id: string; appId: string; app: string; title: string; status: string; stage: FeedbackStatus; rowId: number; attachments: Attachment[]; submittedBy: string; assignedTo: string
   date: string | null; jiraKey: string | null; version: string; type: string; priority: string; country: string; notes: string; link: string
 }
+type JiraStatusInfo = { status: string; statusCategory: string; stage: Stage; summary: string }
 type App = { id: string; name: string; code: string; url?: string; total: number; error?: string }
-type Data = { apps: App[]; items: Item[]; baseUrl: string; error?: string; code?: string }
+type Data = { apps: App[]; items: Item[]; baseUrl: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
 
 const PAGE = 50
+
+function suggestedFeedbackStage(jira?: JiraStatusInfo): FeedbackStatus | null {
+  if (!jira) return null
+  if (jira.stage === 'done' || jira.statusCategory === 'done') return 'done'
+  if (['in_dev', 'ready_qa', 'in_qa', 'ready_uat', 'in_uat'].includes(jira.stage)) return 'in_dev'
+  return 'open'
+}
 
 export function FeedbackClient() {
   const { lang } = useLanguage()
@@ -33,11 +43,13 @@ export function FeedbackClient() {
   const [loading, setLoading] = useState(true)
   const [appId, setAppId] = useState<string>('all')
   const [stage, setStage] = useState<FeedbackStatus | undefined>()
+  const [jiraFilter, setJiraFilter] = useState<'all' | 'drift' | 'missing'>('all')
   const [q, setQ] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
   const [saving, setSaving] = useState<string | null>(null)
+  const [createTarget, setCreateTarget] = useState<Item | null>(null)
 
   const load = useCallback((refresh: boolean) => {
     setLoading(true)
@@ -53,24 +65,42 @@ export function FeedbackClient() {
   }, [load])
 
   const items = useMemo(() => data?.items ?? [], [data])
+  const jiraStatuses = useMemo(() => data?.jiraStatuses ?? {}, [data])
   const appUrl = useMemo(() => new Map((data?.apps ?? []).map((a) => [a.id, a.url])), [data])
   const byApp = useMemo(() => items.filter((i) => appId === 'all' || i.appId === appId), [items, appId])
+
+  const getJira = useCallback((i: Item) => (i.jiraKey ? jiraStatuses[i.jiraKey.trim().toUpperCase()] : undefined), [jiraStatuses])
+  const getDriftTarget = useCallback((i: Item): FeedbackStatus | null => {
+    const j = getJira(i)
+    const suggested = suggestedFeedbackStage(j)
+    if (!suggested || suggested === i.stage) return null
+    // Prioritize flagging when Jira moved ahead (e.g., Jira Done while Smartsheet Open/In Dev, or Jira In Dev while Smartsheet Open)
+    if (suggested === 'done' && i.stage !== 'done') return 'done'
+    if (suggested === 'in_dev' && i.stage === 'open') return 'in_dev'
+    return null
+  }, [getJira])
+
   const counts = useMemo(() => {
     const c: Record<FeedbackStatus, number> = { open: 0, in_dev: 0, done: 0 }
     byApp.forEach((i) => { c[i.stage] += 1 })
     return c
   }, [byApp])
 
+  const driftCount = useMemo(() => byApp.filter((i) => getDriftTarget(i) !== null).length, [byApp, getDriftTarget])
+  const missingJiraCount = useMemo(() => byApp.filter((i) => !i.jiraKey && i.stage !== 'done').length, [byApp])
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return byApp.filter((i) => {
       if (stage && i.stage !== stage) return false
+      if (jiraFilter === 'drift' && getDriftTarget(i) === null) return false
+      if (jiraFilter === 'missing' && (!!i.jiraKey || i.stage === 'done')) return false
       if (from && (!i.date || i.date < from)) return false
       if (to && (!i.date || i.date > to)) return false
       if (!needle) return true
       return [i.id, i.title, i.notes, i.submittedBy, i.jiraKey ?? '', i.country].some((s) => s.toLowerCase().includes(needle))
     })
-  }, [byApp, stage, q, from, to])
+  }, [byApp, stage, jiraFilter, q, from, to, getDriftTarget])
 
   const changeStatus = async (i: Item, next: FeedbackStatus) => {
     if (next === i.stage) return
@@ -90,8 +120,22 @@ export function FeedbackClient() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
   const cur = Math.min(page, pages - 1)
   const rows = filtered.slice(cur * PAGE, (cur + 1) * PAGE)
-  const reset = () => { setStage(undefined); setQ(''); setFrom(''); setTo(''); setPage(0) }
-  const dirty = !!(stage || q || from || to)
+  const reset = () => { setStage(undefined); setJiraFilter('all'); setQ(''); setFrom(''); setTo(''); setPage(0) }
+  const dirty = !!(stage || jiraFilter !== 'all' || q || from || to)
+
+  const buildDescription = (i: Item) => {
+    const parts = [
+      i.title,
+      i.notes ? `\nNotes: ${i.notes}` : '',
+      `\n---\nSmartsheet Feedback ID: ${i.id}`,
+      `Application: ${i.app}${i.version ? ` (v${i.version})` : ''}`,
+      i.submittedBy ? `Submitted by: ${i.submittedBy}` : '',
+      i.country ? `Country: ${i.country}` : '',
+      i.date ? `Date: ${i.date}` : '',
+      i.link ? `Smartsheet Link: ${i.link}` : '',
+    ]
+    return parts.filter(Boolean).join('\n')
+  }
 
   return (
     <div className="space-y-4">
@@ -99,9 +143,16 @@ export function FeedbackClient() {
         <PageHeader
           className="pb-0"
           title={vi ? 'Phản hồi khách hàng' : 'Customer Feedback'}
-          description={vi ? 'Theo dõi toàn bộ feedback từ các sheet Smartsheet, nhóm theo tên ứng dụng.' : 'Track all feedback from the Smartsheet sheets, grouped by application.'}
+          description={vi ? 'Theo dõi feedback từ Smartsheet, tạo JIRA 1-click và đồng bộ trạng thái JIRA ↔ Smartsheet.' : 'Track Smartsheet feedback, create JIRA tickets in 1 click, and sync JIRA ↔ Smartsheet status.'}
         />
-        <RefreshButton onRefresh={() => load(true)} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
+        <div className="flex items-center gap-2">
+          {data?.fetchedAt && (
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              {vi ? 'Lúc' : 'At'} {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          )}
+          <RefreshButton onRefresh={() => load(true)} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
+        </div>
       </div>
 
       {loading && !data ? (
@@ -155,6 +206,40 @@ export function FeedbackClient() {
                 )
               })}
             </div>
+            {(driftCount > 0 || missingJiraCount > 0) && (
+              <div className="no-print flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
+                {driftCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setJiraFilter((f) => (f === 'drift' ? 'all' : 'drift')); setPage(0) }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition-colors',
+                      jiraFilter === 'drift'
+                        ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300',
+                    )}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    {vi ? `Lệch trạng thái JIRA ↔ Smartsheet (${driftCount})` : `JIRA ↔ Smartsheet drift (${driftCount})`}
+                  </button>
+                )}
+                {missingJiraCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setJiraFilter((f) => (f === 'missing' ? 'all' : 'missing')); setPage(0) }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition-colors',
+                      jiraFilter === 'missing'
+                        ? 'border-primary bg-primary/15 text-primary'
+                        : 'bg-background text-muted-foreground hover:border-primary hover:text-foreground',
+                    )}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {vi ? `Chưa có JIRA (${missingJiraCount})` : `No JIRA ticket (${missingJiraCount})`}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="print-card space-y-3 rounded-lg bg-card p-5 shadow-sm">
@@ -181,7 +266,7 @@ export function FeedbackClient() {
               <p className="py-8 text-center text-sm text-muted-foreground">{vi ? 'Không có feedback phù hợp.' : 'No matching feedback.'}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1100px] text-left text-sm">
+                <table className="w-full min-w-[1160px] text-left text-sm">
                   <thead className="text-xs text-muted-foreground">
                     <tr className="border-b">
                       <th className="py-2 pr-3 font-medium">ID</th>
@@ -191,87 +276,152 @@ export function FeedbackClient() {
                       <th className="py-2 pr-3 font-medium">{vi ? 'Người gửi' : 'Submitted by'}</th>
                       <th className="py-2 pr-3 font-medium">{vi ? 'Quốc gia' : 'Country'}</th>
                       <th className="py-2 pr-3 font-medium">{vi ? 'Ngày gửi' : 'Date'}</th>
-                      <th className="py-2 pr-3 font-medium">JIRA</th>
+                      <th className="py-2 pr-3 font-medium">JIRA &amp; Sync</th>
                       <th className="py-2 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((i) => (
-                      <tr key={`${i.appId}-${i.id}`} className="border-b border-border/50 align-top last:border-0 hover:bg-muted/40">
-                        <td className="whitespace-nowrap py-2 pr-3 font-mono text-xs text-muted-foreground">
-                          {i.link ? (
-                            <a href={i.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-primary hover:underline" title={vi ? 'Mở trong Smartsheet' : 'Open in Smartsheet'}>
-                              {i.id}<ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : i.id}
-                        </td>
-                        <td className="max-w-md py-2 pr-3">
-                          <div className="font-medium">{i.title || '—'}</div>
-                          {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={i.notes}>{i.notes}</div>}
-                          {(i.version || i.type) && (
-                            <div className="mt-0.5 text-[11px] text-muted-foreground">{[i.type, i.version && `v${i.version}`].filter(Boolean).join(' · ')}</div>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap py-2 pr-3 text-xs">
-                          {appUrl.get(i.appId) ? (
-                            <a href={appUrl.get(i.appId)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline" title={appUrl.get(i.appId)}>
-                              {i.app}<ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : i.app}
-                        </td>
-                        <td className="whitespace-nowrap py-2 pr-3">
-                          <span className="inline-flex items-center gap-1.5">
-                            <select
-                              value={i.stage}
-                              disabled={saving === `${i.appId}-${i.rowId}`}
-                              onChange={(e) => changeStatus(i, e.target.value as FeedbackStatus)}
-                              title={i.status ? `Smartsheet: ${i.status}` : undefined}
-                              aria-label={vi ? 'Đổi trạng thái' : 'Change status'}
-                              className={cn('cursor-pointer rounded px-1.5 py-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60', FEEDBACK_STATUSES.find((x) => x.id === i.stage)?.soft)}
-                            >
-                              {FEEDBACK_STATUSES.map((st) => <option key={st.id} value={st.id} className="bg-card text-foreground">{st.label[lang]}</option>)}
-                            </select>
-                            {saving === `${i.appId}-${i.rowId}` && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
-                          </span>
-                        </td>
-                        <td className="min-w-[160px] break-words py-2 pr-3 text-xs">{i.submittedBy || '—'}</td>
-                        <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.country}</td>
-                        <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.date ? fmtVN(i.date) : '—'}</td>
-                        <td className="whitespace-nowrap py-2 pr-3">
-                          {i.jiraKey && data?.baseUrl ? <IssueKeyLink baseUrl={data.baseUrl} issueKey={i.jiraKey} /> : i.jiraKey ? <span className="font-mono text-xs">{i.jiraKey}</span> : <span className="text-xs text-muted-foreground">—</span>}
-                        </td>
-                        <td className="py-2 text-xs">
-                          {i.attachments.length === 0 ? (
-                            <span className="text-muted-foreground">—</span>
-                          ) : (
-                            <ul className="space-y-0.5">
-                              {i.attachments.map((a) => (
-                                <li key={a.id}>
-                                  <a href={`/api/feedback/attachment?app=${encodeURIComponent(i.appId)}&id=${a.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-[200px] items-center gap-1 text-primary hover:underline" title={a.name}>
-                                    <Paperclip className="h-3 w-3 shrink-0" /><span className="truncate">{a.name}</span>
-                                  </a>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {rows.map((i) => {
+                      const jira = getJira(i)
+                      const driftTarget = getDriftTarget(i)
+                      const rowSaving = saving === `${i.appId}-${i.rowId}`
+                      return (
+                        <tr key={`${i.appId}-${i.id}`} className={cn('border-b border-border/50 align-top last:border-0 hover:bg-muted/40', driftTarget && 'bg-amber-500/5')}>
+                          <td className="whitespace-nowrap py-2 pr-3 font-mono text-xs text-muted-foreground">
+                            {i.link ? (
+                              <a href={i.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-primary hover:underline" title={vi ? 'Mở trong Smartsheet' : 'Open in Smartsheet'}>
+                                {i.id}<ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : i.id}
+                          </td>
+                          <td className="max-w-md py-2 pr-3">
+                            <div className="font-medium">{i.title || '—'}</div>
+                            {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={i.notes}>{i.notes}</div>}
+                            {(i.version || i.type) && (
+                              <div className="mt-0.5 text-[11px] text-muted-foreground">{[i.type, i.version && `v${i.version}`].filter(Boolean).join(' · ')}</div>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap py-2 pr-3 text-xs">
+                            {appUrl.get(i.appId) ? (
+                              <a href={appUrl.get(i.appId)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline" title={appUrl.get(i.appId)}>
+                                {i.app}<ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : i.app}
+                          </td>
+                          <td className="whitespace-nowrap py-2 pr-3">
+                            <span className="inline-flex items-center gap-1.5">
+                              <select
+                                value={i.stage}
+                                disabled={rowSaving}
+                                onChange={(e) => changeStatus(i, e.target.value as FeedbackStatus)}
+                                title={i.status ? `Smartsheet: ${i.status}` : undefined}
+                                aria-label={vi ? 'Đổi trạng thái' : 'Change status'}
+                                className={cn('cursor-pointer rounded px-1.5 py-1 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60', FEEDBACK_STATUSES.find((x) => x.id === i.stage)?.soft)}
+                              >
+                                {FEEDBACK_STATUSES.map((st) => <option key={st.id} value={st.id} className="bg-card text-foreground">{st.label[lang]}</option>)}
+                              </select>
+                              {rowSaving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+                            </span>
+                          </td>
+                          <td className="min-w-[150px] break-words py-2 pr-3 text-xs">{i.submittedBy || '—'}</td>
+                          <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.country}</td>
+                          <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.date ? fmtVN(i.date) : '—'}</td>
+                          <td className="whitespace-nowrap py-2 pr-3">
+                            {i.jiraKey ? (
+                              <div className="flex flex-col items-start gap-1">
+                                {data?.baseUrl ? <IssueKeyLink baseUrl={data.baseUrl} issueKey={i.jiraKey} /> : <span className="font-mono text-xs">{i.jiraKey}</span>}
+                                {jira && (
+                                  <span className={cn('inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium', statusColor(jira.status, jira.statusCategory))}>
+                                    {jira.status}
+                                  </span>
+                                )}
+                                {driftTarget && (
+                                  <button
+                                    type="button"
+                                    disabled={rowSaving}
+                                    onClick={() => changeStatus(i, driftTarget)}
+                                    title={vi ? 'Đồng bộ trạng thái Smartsheet theo JIRA' : 'Sync Smartsheet status to match JIRA'}
+                                    className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
+                                  >
+                                    <ArrowRightLeft className="h-2.5 w-2.5" />
+                                    {vi ? `Đồng bộ → ${FEEDBACK_STATUSES.find((s) => s.id === driftTarget)?.label.vi}` : `Sync → ${FEEDBACK_STATUSES.find((s) => s.id === driftTarget)?.label.en}`}
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setCreateTarget(i)}
+                                className="inline-flex items-center gap-1 rounded-md border border-dashed border-primary/50 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
+                              >
+                                <Plus className="h-3 w-3" />
+                                {vi ? 'Tạo JIRA' : 'Create JIRA'}
+                              </button>
+                            )}
+                          </td>
+                          <td className="py-2 text-xs">
+                            {i.attachments.length === 0 ? (
+                              <span className="text-muted-foreground">—</span>
+                            ) : (
+                              <ul className="space-y-0.5">
+                                {i.attachments.map((a) => (
+                                  <li key={a.id}>
+                                    <a href={`/api/feedback/attachment?app=${encodeURIComponent(i.appId)}&id=${a.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-[200px] items-center gap-1 text-primary hover:underline" title={a.name}>
+                                      <Paperclip className="h-3 w-3 shrink-0" />
+                                      <span className="truncate">{a.name}</span>
+                                    </a>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
 
             {pages > 1 && (
-              <div className="no-print flex items-center justify-between pt-2 text-xs text-muted-foreground">
-                <Button variant="outline" size="sm" disabled={cur === 0} onClick={() => setPage(cur - 1)}>{vi ? 'Trước' : 'Previous'}</Button>
-                <span>{vi ? 'Trang' : 'Page'} {cur + 1} / {pages}</span>
-                <Button variant="outline" size="sm" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>{vi ? 'Sau' : 'Next'}</Button>
+              <div className="no-print flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+                <span>{vi ? `Trang ${cur + 1} / ${pages}` : `Page ${cur + 1} of ${pages}`}</span>
+                <div className="flex gap-1.5">
+                  <Button variant="outline" size="sm" disabled={cur === 0} onClick={() => setPage(cur - 1)}>{vi ? 'Trước' : 'Prev'}</Button>
+                  <Button variant="outline" size="sm" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>{vi ? 'Sau' : 'Next'}</Button>
+                </div>
               </div>
             )}
           </div>
         </>
       )}
+
+      <CreateJiraModal
+        open={!!createTarget}
+        onClose={() => setCreateTarget(null)}
+        lang={lang}
+        defaultSummary={createTarget ? `[${createTarget.app}] ${createTarget.title}`.slice(0, 200) : ''}
+        defaultDescription={createTarget ? buildDescription(createTarget) : ''}
+        defaultIssueType={createTarget?.type && /bug|defect|error/i.test(createTarget.type) ? 'Bug' : 'Task'}
+        endpoint="/api/feedback/create-jira"
+        extraBody={createTarget ? { appId: createTarget.appId, rowId: createTarget.rowId } : undefined}
+        title={createTarget ? (vi ? `Tạo JIRA từ Feedback ${createTarget.id}` : `Create JIRA from Feedback ${createTarget.id}`) : undefined}
+        onCreated={({ key }) => {
+          if (!createTarget) return
+          setData((d) =>
+            d
+              ? {
+                  ...d,
+                  items: d.items.map((x) => (x.appId === createTarget.appId && x.rowId === createTarget.rowId ? { ...x, jiraKey: key } : x)),
+                  jiraStatuses: {
+                    ...(d.jiraStatuses ?? {}),
+                    [key.toUpperCase()]: { status: 'Open', statusCategory: 'new', stage: 'open', summary: createTarget.title },
+                  },
+                }
+              : d,
+          )
+        }}
+      />
     </div>
   )
 }

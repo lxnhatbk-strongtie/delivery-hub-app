@@ -165,6 +165,26 @@ export async function setFeedbackStatus(appId: string, rowId: number, status: Fe
   return value
 }
 
+export async function setFeedbackJiraKey(appId: string, rowId: number, jiraKey: string): Promise<void> {
+  const app = (await getApps()).find((a) => a.id === appId)
+  if (!app || !jiraKey.trim()) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
+  const sheet = await loadSheet(app.sheetId, false)
+  const col = sheet.columns.find((c) => FIELDS.jiraKey.test(c.title.trim()))
+  if (!col) throw new SmartsheetError('Không tìm thấy cột Issue Key trong sheet.', 'BAD_REQUEST', 422)
+  if (!sheet.rows.some((r) => r.id === rowId)) throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
+  const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${app.sheetId}/rows`, {
+    method: 'PUT',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify([{ id: rowId, cells: [{ columnId: col.id, value: jiraKey.trim() }] }]),
+    cache: 'no-store',
+  })
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { message?: string }
+    throw new SmartsheetError(`Smartsheet từ chối cập nhật Issue Key: ${err.message ?? res.status}`, 'SMARTSHEET', res.status === 403 ? 403 : 502)
+  }
+  cache.delete(app.sheetId)
+}
+
 class SmartsheetNotConfigured extends SmartsheetError {
   constructor() {
     super('Chưa cấu hình Smartsheet API token. Vào trang Cài đặt để nhập token.', 'NOT_CONFIGURED', 412)

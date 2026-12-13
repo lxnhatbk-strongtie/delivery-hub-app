@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, PanelRightOpen, Rows3, Search, X } from 'lucide-react'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { Lang } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
 import { cn } from '@/lib/utils'
@@ -11,6 +12,7 @@ import { AssignmentNotifications } from './assignment-notifications'
 import { BulkBar } from './bulk-bar'
 import { EditableRow } from './editable-row'
 import {
+  AgingBadge,
   assigneeLabel,
   compareIssues,
   formatParentLabel,
@@ -61,6 +63,24 @@ export function IssueTable({
   const merged = useMemo(() => rows.map((r) => (overrides[r.key] ? { ...r, ...overrides[r.key] } : r)), [rows, overrides])
   const [bulk, setBulk] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [compact, setCompact] = useState(false)
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        if (localStorage.getItem('delivery-hub-table-compact') === '1') setCompact(true)
+      } catch {}
+    })
+  }, [])
+
+  const toggleCompact = () => {
+    setCompact((c) => {
+      const next = !c
+      try { localStorage.setItem('delivery-hub-table-compact', next ? '1' : '0') } catch {}
+      return next
+    })
+  }
 
   const [q, setQ] = useState('')
   const [fAssignee, setFAssignee] = useState('')
@@ -167,13 +187,25 @@ export function IssueTable({
             )}
           </>}
           {showAssignmentNotifications && <AssignmentNotifications vi={vi} baseUrl={baseUrl} />}
+          <button
+            type="button"
+            onClick={toggleCompact}
+            title={compact ? (vi ? 'Chế độ bảng thoáng' : 'Comfortable density') : (vi ? 'Chế độ bảng gọn' : 'Compact density')}
+            className={cn(
+              'ml-auto inline-flex h-[30px] shrink-0 items-center gap-1 rounded-md border px-2 font-medium transition-colors',
+              compact ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )}
+          >
+            <Rows3 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{compact ? (vi ? 'Gọn' : 'Compact') : (vi ? 'Thoáng' : 'Normal')}</span>
+          </button>
         </div>
       )}
       {bulk && selectedKeys.length > 0 && <BulkBar keys={selectedKeys} vi={vi} onSaved={onSaved} onDone={() => setPicked(new Set())} />}
       {bulk && selectedKeys.length === 0 && <p className="no-print mb-2 text-xs text-muted-foreground">{vi ? 'Tick chọn các issue cần thay đổi hàng loạt.' : 'Tick the issues you want to change in bulk.'}</p>}
-      <div className="overflow-x-auto">
+      <div className="max-h-[70vh] overflow-auto rounded-md border border-border/60">
         <table className="w-full text-sm">
-          <thead>
+          <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-xs">
             <tr className="border-b text-left text-xs text-muted-foreground">
               {bulk && (
                 <th className="w-8 px-2 py-2">
@@ -203,28 +235,44 @@ export function IssueTable({
           <tbody>
             {sorted.map((r) => {
               const mine = isMe(r.assignee)
-              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showProject={showProject} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} />
+              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showProject={showProject} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} onOpenDetail={setDetailKey} compact={compact} />
+              const pad = compact ? 'py-1' : 'py-2'
               return (
-                <tr key={r.key} className={cn('border-b last:border-0 hover:bg-muted/40', mine && 'bg-primary/5')}>
-                  <td className="w-6 px-1.5 py-2 align-top"><TypeIcon type={r.type} /></td>
-                  <td className="w-[92px] whitespace-nowrap px-2 py-2 align-top"><IssueKeyLink baseUrl={baseUrl} issueKey={r.key} /></td>
-                  {showProject && <td className="whitespace-nowrap px-2 py-2 align-top font-mono text-xs text-muted-foreground">{r.project}</td>}
-                  <td className="px-2 py-2 align-top">{r.summary}</td>
-                  <td className="w-[144px] max-w-[144px] px-2 py-2 align-top" title={r.status}>
-                    <StageBadge stage={r.stage} status={r.status} lang={lang} />
+                <tr key={r.key} className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5')}>
+                  <td className={cn('w-6 px-1.5 align-top', pad)}><TypeIcon type={r.type} /></td>
+                  <td className={cn('w-[108px] whitespace-nowrap px-2 align-top', pad)}>
+                    <div className="flex items-center gap-1">
+                      <IssueKeyLink baseUrl={baseUrl} issueKey={r.key} />
+                      <button
+                        type="button"
+                        onClick={() => setDetailKey(r.key)}
+                        title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
+                        className="rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+                        aria-label={vi ? `Xem chi tiết ${r.key}` : `View details ${r.key}`}
+                      >
+                        <PanelRightOpen className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
-                  <td className={cn('w-[116px] max-w-[116px] px-2 py-2 align-top', mine ? 'font-medium text-primary' : 'text-muted-foreground')} title={assigneeLabel(r.assignee, lang)}>
+                  {showProject && <td className={cn('whitespace-nowrap px-2 align-top font-mono text-xs text-muted-foreground', pad)}>{r.project}</td>}
+                  <td className={cn('px-2 align-top', pad)}>{r.summary}</td>
+                  <td className={cn('w-[144px] max-w-[144px] px-2 align-top', pad)} title={r.status}>
+                    <StageBadge stage={r.stage} status={r.status} lang={lang} />
+                    <div><AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} /></div>
+                  </td>
+                  <td className={cn('w-[116px] max-w-[116px] px-2 align-top', pad, mine ? 'font-medium text-primary' : 'text-muted-foreground')} title={assigneeLabel(r.assignee, lang)}>
                     <span className="flex min-w-0 items-center gap-1.5">{mine && <MeBadge lang={lang} />}<span className="truncate">{assigneeLabel(r.assignee, lang)}</span></span>
                   </td>
-                  <td className="w-[104px] whitespace-nowrap px-2 py-2 align-top"><PriorityBadge priority={r.priority} /></td>
-                  <td className="px-2 py-2 align-top"><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
-                  {showDaysLate && <td className="px-2 py-2 text-right align-top font-mono text-destructive">{r.days_late ?? 0}</td>}
+                  <td className={cn('w-[104px] whitespace-nowrap px-2 align-top', pad)}><PriorityBadge priority={r.priority} /></td>
+                  <td className={cn('px-2 align-top', pad)}><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
+                  {showDaysLate && <td className={cn('px-2 text-right align-top font-mono text-destructive', pad)}>{r.days_late ?? 0}</td>}
                 </tr>
               )
             })}
           </tbody>
         </table>
       </div>
+      <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
     </div>
   )
 }

@@ -1,9 +1,10 @@
 'use client'
 
-import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Equal, UserCheck } from 'lucide-react'
+import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Clock, Equal, UserCheck } from 'lucide-react'
 import { Lang } from '@/components/language-provider'
 import { Stage, issueUrl } from '@/lib/stages'
 import { cn } from '@/lib/utils'
+import { todayVN } from '@/lib/week'
 
 export type ParentOption = { key: string; summary: string }
 export type UserOption = { accountId: string; name: string; email?: string }
@@ -32,6 +33,7 @@ export type IssueRowData = {
   stage: Stage
   due: string | null
   updated?: string | null
+  statusChanged?: string | null
   days_late?: number
   project?: string
   type?: string
@@ -41,7 +43,8 @@ export type IssueRowData = {
 export type SortKey = 'type' | 'key' | 'summary' | 'status' | 'assignee' | 'priority' | 'parent' | 'due' | 'days_late' | 'project'
 export type Dir = 'asc' | 'desc'
 
-export const selectCls = 'w-full min-w-[110px] rounded border bg-background px-1.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60'
+export const selectCls = 'w-full min-w-[110px] rounded-md border border-border/80 bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-60'
+export const ghostInputCls = 'w-full min-w-[110px] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-xs transition-colors hover:border-border/80 hover:bg-background/90 focus:border-ring focus:bg-background focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:opacity-60'
 
 export const assigneeLabel = (a: string, lang: Lang) => (lang === 'en' && a === 'Chưa giao' ? 'Unassigned' : a)
 
@@ -53,6 +56,32 @@ export function MeBadge({ lang }: { lang: Lang }) {
   return (
     <span title={lang === 'vi' ? 'Giao cho tôi' : 'Assigned to me'} className="inline-flex shrink-0 items-center text-primary">
       <UserCheck className="h-4 w-4" aria-label={lang === 'vi' ? 'Giao cho tôi' : 'Assigned to me'} />
+    </span>
+  )
+}
+
+const ACTIVE_WIP_STAGES: Stage[] = ['in_dev', 'ready_qa', 'in_qa', 'ready_uat', 'in_uat']
+
+export function AgingBadge({ stage, statusChanged, updated, lang }: { stage: Stage; statusChanged?: string | null; updated?: string | null; lang: Lang }) {
+  if (!ACTIVE_WIP_STAGES.includes(stage)) return null
+  const iso = statusChanged ?? updated
+  if (!iso) return null
+  const t = Date.parse(iso.slice(0, 10))
+  const todayMs = Date.parse(todayVN())
+  if (!Number.isFinite(t) || !Number.isFinite(todayMs)) return null
+  const days = Math.floor((todayMs - t) / 86400000)
+  if (days < 5) return null
+  const severe = days >= 10
+  return (
+    <span
+      title={lang === 'vi' ? `Ở trạng thái này ${days} ngày chưa đổi` : `In this status for ${days} days`}
+      className={cn(
+        'mt-1 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+        severe ? 'bg-destructive/15 text-destructive' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+      )}
+    >
+      <Clock className="h-2.5 w-2.5" />
+      {days}d
     </span>
   )
 }
