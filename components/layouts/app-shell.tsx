@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { PanelLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useLanguage } from '@/components/language-provider'
 
 export function AppShell({
   sidebar,
@@ -18,6 +19,7 @@ export function AppShell({
   collapsed?: boolean
   className?: string
 }) {
+  const { lang } = useLanguage()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
@@ -52,7 +54,7 @@ export function AppShell({
             size="icon"
             className="lg:hidden"
             onClick={() => setSidebarOpen(true)}
-            aria-label="Toggle menu"
+            aria-label={lang === 'vi' ? 'Mở menu' : 'Toggle menu'}
           >
             <PanelLeft className="h-5 w-5" />
           </Button>

@@ -38,17 +38,29 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
     if (!KEY_RE.test(key)) return NextResponse.json({ error: 'Issue key không hợp lệ.' }, { status: 400 })
     const cfg = await getJiraConfig()
     const k = encodeURIComponent(key)
-    const fields = 'summary,description,status,priority,assignee,reporter,issuetype,duedate,created,updated,statuscategorychangedate,fixVersions,labels,parent,subtasks,comment'
-    const data = await jiraFetch<any>(cfg, `/rest/api/3/issue/${k}?fields=${fields}`, { cacheable: false })
+    const fields = 'summary,description,status,priority,assignee,reporter,issuetype,duedate,created,updated,statuscategorychangedate,fixVersions,labels,parent,subtasks'
+    const [data, commentsRes, me] = await Promise.all([
+      jiraFetch<any>(cfg, `/rest/api/3/issue/${k}?fields=${fields}`, { cacheable: false }),
+      jiraFetch<{ comments?: any[] }>(cfg, `/rest/api/3/issue/${k}/comment?expand=properties&orderBy=-created&maxResults=30`, { cacheable: false }).catch(() => ({ comments: [] })),
+      jiraFetch<{ accountId?: string }>(cfg, '/rest/api/3/myself', { cacheable: true }).catch(() => null),
+    ])
     const f = data?.fields ?? {}
-    const rawComments: any[] = f.comment?.comments ?? []
-    const comments = rawComments.slice(-30).map((c) => ({
-      id: String(c.id ?? ''),
-      author: String(c.author?.displayName ?? 'Unknown'),
-      avatar: c.author?.avatarUrls?.['24x24'] ?? null,
-      created: String(c.created ?? ''),
-      body: adfToText(c.body).trim(),
-    }))
+    const rawComments: any[] = [...(commentsRes?.comments ?? [])].reverse()
+    const comments = rawComments.map((c) => {
+      const props: any[] = Array.isArray(c.properties) ? c.properties : []
+      const reactionProp = props.find((p) => p?.key === 'delivery-hub-reactions')?.value
+      const reactions = reactionProp && typeof reactionProp === 'object' && !Array.isArray(reactionProp) ? reactionProp : {}
+      return {
+        id: String(c.id ?? ''),
+        author: String(c.author?.displayName ?? 'Unknown'),
+        authorAccountId: c.author?.accountId ? String(c.author.accountId) : null,
+        avatar: c.author?.avatarUrls?.['24x24'] ?? null,
+        created: String(c.created ?? ''),
+        body: adfToText(c.body).trim(),
+        bodyAdf: c.body && typeof c.body === 'object' ? c.body : null,
+        reactions,
+      }
+    })
     const subtasks = (f.subtasks ?? []).map((st: any) => ({
       key: String(st.key ?? ''),
       summary: String(st.fields?.summary ?? ''),
@@ -60,6 +72,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
       key: String(data?.key ?? key),
       summary: String(f.summary ?? ''),
       description: adfToText(f.description).trim(),
+      descriptionAdf: f.description && typeof f.description === 'object' ? f.description : null,
       status: String(f.status?.name ?? ''),
       statusCategory: String(f.status?.statusCategory?.key ?? ''),
       priority: String(f.priority?.name ?? ''),
@@ -75,6 +88,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
       parent: f.parent?.key ? { key: String(f.parent.key), summary: String(f.parent.fields?.summary ?? '') } : null,
       subtasks,
       comments,
+      currentUserAccountId: me?.accountId ? String(me.accountId) : null,
       baseUrl: cfg.baseUrl,
     })
   } catch (e) {

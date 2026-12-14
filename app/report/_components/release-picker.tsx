@@ -129,7 +129,7 @@ function ReleaseRow({ pair, projects, exclude, lang, onChange, onRemove }: {
           {!loading && pair.version && !versions.some((v) => v.name === pair.version) && <option value={pair.version}>{pair.version} · {vi ? 'không có trong danh sách' : 'not in list'}</option>}
           {!loading && versions.map((v) => (
             <option key={v.name} value={v.name}>
-              {v.name}{v.name === pv?.defaultVersion ? (vi ? ' ★ active nhiều nhất' : ' ★ most active') : ''} · {v.activeDevQa} active{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''}{v.released ? (vi ? ' · đã phát hành' : ' · released') : ''}
+              {v.name}{v.name === pv?.defaultVersion ? (vi ? ' ★ active nhiều nhất' : ' ★ most active') : ''} · {v.activeDevQa} {vi ? 'đang làm' : 'active'}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''}{v.released ? (vi ? ' · đã phát hành' : ' · released') : ''}
             </option>
           ))}
         </select>

@@ -249,7 +249,7 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
                 <option value="all">{vi ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
                 {data.versionOptions.map((v) => (
                   <option key={v.name} value={v.name}>
-                    {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} active · {v.stages.done}/{v.total} done)
+                    {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} {vi ? 'đang làm' : 'active'} · {v.stages.done}/{v.total} {vi ? 'xong' : 'done'})
                   </option>
                 ))}
               </select>
@@ -279,7 +279,7 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-display text-base font-semibold">{vi ? 'Pipeline trạng thái' : 'Status Pipeline'}</h2>
               <span className="text-xs text-muted-foreground">
-                {data.summary.total.toLocaleString(vi ? 'vi-VN' : 'en-US')} issue{data.selectedVersion && data.selectedVersion !== 'all' ? ` · Fix Version: ${data.selectedVersion}` : ''}
+                {data.summary.total.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'issue' : data.summary.total === 1 ? 'issue' : 'issues'}{data.selectedVersion && data.selectedVersion !== 'all' ? ` · Fix Version: ${data.selectedVersion}` : ''}
                 {selectedOpt && (
                   <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">
                     <CalendarDays className="h-3 w-3" />

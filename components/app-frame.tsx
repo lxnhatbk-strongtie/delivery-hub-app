@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation'
 import {
   BarChart3,
   CalendarRange,
-  CheckSquare,
   ChevronRight,
   FileText,
   LayoutDashboard,
@@ -21,7 +20,6 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { UserBadge } from '@/components/user-badge'
 import { MentionNotifications } from '@/components/mention-notifications'
 import { SmartsheetNotifications } from '@/components/smartsheet-notifications'
-import { CommandPalette } from '@/components/command-palette'
 import { LanguageToggle } from '@/components/language-toggle'
 import { useLanguage } from '@/components/language-provider'
 import { cn } from '@/lib/utils'
@@ -30,7 +28,6 @@ const SIDEBAR_KEY = 'delivery-hub-sidebar-collapsed'
 
 const NAV = [
   { href: '/', label: { vi: 'Tổng quan', en: 'Dashboard' }, icon: LayoutDashboard },
-  { href: '/my-work', label: { vi: 'Việc của tôi', en: 'My Work' }, icon: CheckSquare },
   { href: '/report', label: { vi: 'Báo cáo release', en: 'Release Report' }, icon: FileText },
   { href: '/feedback', label: { vi: 'Phản hồi', en: 'Feedback' }, icon: MessageSquareText },
   { href: '/team', label: { vi: 'Đội ngũ', en: 'Team' }, icon: Users },
@@ -148,7 +145,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         )}
       </div>
       <div className="flex items-center gap-1.5 sm:gap-2">
-        <CommandPalette />
         <MentionNotifications />
         <SmartsheetNotifications />
         <UserBadge />

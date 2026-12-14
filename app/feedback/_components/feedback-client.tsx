@@ -259,7 +259,7 @@ export function FeedbackClient() {
               {dirty && (
                 <Button variant="ghost" size="sm" className="h-9" onClick={reset}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />{vi ? 'Xóa lọc' : 'Clear'}</Button>
               )}
-              <span className="ml-auto pb-2 text-muted-foreground">{filtered.length.toLocaleString()} / {byApp.length.toLocaleString()} feedback</span>
+              <span className="ml-auto pb-2 text-muted-foreground">{filtered.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} / {byApp.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'phản hồi' : 'feedback'}</span>
             </div>
 
             {rows.length === 0 ? (
@@ -276,7 +276,7 @@ export function FeedbackClient() {
                       <th className="py-2 pr-3 font-medium">{vi ? 'Người gửi' : 'Submitted by'}</th>
                       <th className="py-2 pr-3 font-medium">{vi ? 'Quốc gia' : 'Country'}</th>
                       <th className="py-2 pr-3 font-medium">{vi ? 'Ngày gửi' : 'Date'}</th>
-                      <th className="py-2 pr-3 font-medium">JIRA &amp; Sync</th>
+                      <th className="py-2 pr-3 font-medium">{vi ? 'JIRA & Đồng bộ' : 'JIRA & Sync'}</th>
                       <th className="py-2 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
                     </tr>
                   </thead>

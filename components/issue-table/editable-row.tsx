@@ -5,6 +5,7 @@ import { ExternalLink, Loader2, PanelRightOpen, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { TypeIcon } from '@/components/issue-badges'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { MentionCommentInput } from '@/components/mention-comment-input'
 import { Lang } from '@/components/language-provider'
 import { classifyStage, issueUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
@@ -17,33 +18,30 @@ export function EditableRow({
   baseUrl,
   vi,
   mine,
-  showProject,
   showDaysLate,
   onSaved,
   selectable,
   selected,
   onSelect,
   onOpenDetail,
-  compact = false,
 }: {
   r: IssueRowData
   baseUrl: string
   vi: boolean
   mine: boolean
-  showProject: boolean
   showDaysLate: boolean
   onSaved: (key: string, patch: Partial<IssueRowData>) => void
   selectable: boolean
   selected: boolean
   onSelect: (key: string, on: boolean) => void
   onOpenDetail?: (key: string) => void
-  compact?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [optsLoading, setOptsLoading] = useState(false)
   const [opts, setOpts] = useState<Options | null>(null)
   const [summary, setSummary] = useState(r.summary)
   const [comment, setComment] = useState('')
+  const [mentions, setMentions] = useState<{ accountId: string; name: string }[]>([])
   const url = `/api/jira/issue/${encodeURIComponent(r.key)}`
   const lang: Lang = vi ? 'vi' : 'en'
 
@@ -83,8 +81,9 @@ export function EditableRow({
     if (!text) return
     setBusy(true)
     try {
-      await callJira(`${url}/comment`, 'POST', { body: text })
+      await callJira(`${url}/comment`, 'POST', { body: text, mentions })
       setComment('')
+      setMentions([])
       toast.success(vi ? `Đã comment vào ${r.key}` : `Comment added to ${r.key}`)
     } catch (e) {
       toast.error(`${r.key}: ${e instanceof Error ? e.message : 'Error'}`)
@@ -93,7 +92,7 @@ export function EditableRow({
     }
   }
 
-  const pad = compact ? 'py-1' : 'py-2'
+  const pad = 'py-2'
 
   return (
     <tr className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
@@ -119,11 +118,11 @@ export function EditableRow({
           )}
         </div>
       </td>
-      {showProject && <td className={cn('whitespace-nowrap px-2 align-top font-mono text-xs text-muted-foreground', pad)}>{r.project}</td>}
-      <td className={cn('min-w-[240px] px-2 align-top', pad)}>
+      <td className={cn('w-[24%] min-w-[190px] max-w-[320px] px-2 align-top', pad)}>
         <input
-          className={cn(ghostInputCls, 'text-sm font-normal text-foreground')}
+          className={cn(ghostInputCls, 'text-xs font-normal text-foreground')}
           value={summary}
+          title={summary}
           disabled={busy}
           onChange={(e) => setSummary(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setSummary(r.summary); (e.target as HTMLInputElement).blur() } }}
@@ -134,9 +133,9 @@ export function EditableRow({
           }}
         />
       </td>
-      <td className={cn('w-[144px] px-2 align-top', pad)}>
-        <div className="w-[144px]" title={r.status}>
-          <select className={cn(selectCls, 'min-w-0 truncate border px-1.5 text-[11px] font-semibold uppercase tracking-tight', statusColor(r.status))} disabled={busy} value="" onFocus={loadOpts} onMouseDown={loadOpts}
+      <td className={cn('w-[196px] px-2 align-top', pad)}>
+        <div className="flex w-[196px] items-center gap-1.5" title={r.status}>
+          <select className={cn(selectCls, 'w-auto min-w-0 flex-1 truncate border px-1.5 text-[11px] font-semibold uppercase tracking-tight', statusColor(r.status))} disabled={busy} value="" onFocus={loadOpts} onMouseDown={loadOpts}
             onChange={(e) => {
               const t = opts?.transitions.find((x) => x.id === e.target.value)
               if (t) save({ transitionId: t.id }, { status: t.name, stage: classifyStage(t.name, t.statusCategory) })
@@ -203,13 +202,16 @@ export function EditableRow({
       {showDaysLate && <td className={cn('px-2 text-right align-top font-mono text-destructive', pad)}>{r.days_late ?? 0}</td>}
       <td className={cn('w-[160px] min-w-[155px] px-2 align-top', pad)}>
         <div className="flex items-center gap-1">
-          <input
+          <MentionCommentInput
             className={cn(ghostInputCls, 'min-w-0')}
             value={comment}
+            onChange={setComment}
+            onMentionAdded={(u) => setMentions((prev) => (prev.some((x) => x.accountId === u.accountId) ? prev : [...prev, u]))}
+            onEnterSubmit={sendComment}
             disabled={busy}
-            placeholder={vi ? 'Viết comment…' : 'Write a comment…'}
-            onChange={(e) => setComment(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') sendComment() }}
+            project={r.project ?? r.key.split('-')[0]}
+            vi={vi}
+            placeholder={vi ? 'Viết comment (@)…' : 'Write a comment (@)…'}
           />
           <button type="button" onClick={sendComment} disabled={busy || !comment.trim()} title={vi ? 'Gửi comment lên JIRA' : 'Post comment to JIRA'} className="shrink-0 rounded p-1.5 text-primary hover:bg-muted disabled:opacity-40">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

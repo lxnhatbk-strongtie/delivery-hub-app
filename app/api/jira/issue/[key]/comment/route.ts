@@ -3,15 +3,75 @@ import { clearCacheFor, errorResponse, getJiraConfig, jiraFetch } from '@/lib/ji
 
 export const dynamic = 'force-dynamic';
 
+type MentionInput = { accountId: string; name: string }
+type ReplyToInput = { author?: string; excerpt?: string }
+
+function buildParagraphContent(line: string, mentions: MentionInput[]): Record<string, unknown>[] {
+  if (!line) return []
+  const valid = mentions
+    .filter((m) => m && typeof m.accountId === 'string' && m.accountId.trim() && typeof m.name === 'string' && m.name.trim())
+    .sort((a, b) => b.name.length - a.name.length)
+
+  if (valid.length === 0) return [{ type: 'text', text: line }]
+
+  const nodes: Record<string, unknown>[] = []
+  let cursor = 0
+  while (cursor < line.length) {
+    let bestIdx = -1
+    let bestMention: MentionInput | null = null
+    for (const m of valid) {
+      const token = `@${m.name}`
+      const idx = line.indexOf(token, cursor)
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) {
+        bestIdx = idx
+        bestMention = m
+      }
+    }
+    if (bestIdx === -1 || !bestMention) {
+      nodes.push({ type: 'text', text: line.slice(cursor) })
+      break
+    }
+    if (bestIdx > cursor) {
+      nodes.push({ type: 'text', text: line.slice(cursor, bestIdx) })
+    }
+    const token = `@${bestMention.name}`
+    nodes.push({
+      type: 'mention',
+      attrs: {
+        id: bestMention.accountId.trim(),
+        text: token,
+        accessLevel: '',
+      },
+    })
+    cursor = bestIdx + token.length
+  }
+  return nodes
+}
+
 export async function POST(req: Request, ctx: { params: Promise<{ key: string }> }) {
   try {
     const { key } = await ctx.params;
     if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(key)) return NextResponse.json({ error: 'Issue key không hợp lệ.' }, { status: 400 });
-    const b = (await req.json().catch(() => null)) as { body?: string } | null;
+    const b = (await req.json().catch(() => null)) as { body?: string; mentions?: MentionInput[]; replyTo?: ReplyToInput | null } | null;
     const text = String(b?.body ?? '').trim();
     if (!text) return NextResponse.json({ error: 'Comment không được để trống.' }, { status: 400 });
+    const mentions = Array.isArray(b?.mentions) ? b.mentions : [];
     const cfg = await getJiraConfig();
-    const content = text.split(/\r?\n/).map((line) => ({ type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [] }));
+    const content: Record<string, unknown>[] = [];
+    const replyAuthor = String(b?.replyTo?.author ?? '').trim();
+    const replyExcerpt = String(b?.replyTo?.excerpt ?? '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    if (replyAuthor || replyExcerpt) {
+      const quoteNodes: Record<string, unknown>[] = [];
+      if (replyAuthor) quoteNodes.push({ type: 'text', text: `${replyAuthor}: `, marks: [{ type: 'strong' }] });
+      if (replyExcerpt) quoteNodes.push({ type: 'text', text: replyExcerpt });
+      content.push({
+        type: 'blockquote',
+        content: [{ type: 'paragraph', content: quoteNodes }],
+      });
+    }
+    for (const line of text.split(/\r?\n/)) {
+      content.push({ type: 'paragraph', content: buildParagraphContent(line, mentions) });
+    }
     await jiraFetch(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, {
       method: 'POST',
       body: { body: { type: 'doc', version: 1, content } },

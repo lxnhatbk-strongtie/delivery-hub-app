@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import { toast } from 'sonner'
+import { MentionCommentInput } from '@/components/mention-comment-input'
 import { classifyStage } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { AssigneeSelect } from './assignee-select'
@@ -27,6 +28,7 @@ export function BulkBar({
   const [priority, setPriority] = useState('')
   const [parentChoice, setParentChoice] = useState<'nochange' | 'clear' | ParentOption>('nochange')
   const [comment, setComment] = useState('')
+  const [mentions, setMentions] = useState<{ accountId: string; name: string }[]>([])
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const sig = keys.join(',')
   const data = opts?.sig === sig ? opts.data : null
@@ -73,7 +75,7 @@ export function BulkBar({
       else if (parentChoice !== 'nochange') { body.parent = parentChoice.key; patch.parent = parentChoice }
       try {
         if (Object.keys(body).length) { await callJira(url, 'PATCH', body); onSaved(key, patch) }
-        if (text) await callJira(`${url}/comment`, 'POST', { body: text })
+        if (text) await callJira(`${url}/comment`, 'POST', { body: text, mentions })
         ;(skip ? skipped : ok).push(key)
       } catch (e) {
         failed.push(`${key}: ${e instanceof Error ? e.message : 'Error'}`)
@@ -85,7 +87,7 @@ export function BulkBar({
     if (ok.length) toast.success(vi ? `Đã cập nhật ${ok.length} issue trên JIRA` : `Updated ${ok.length} issue(s) in JIRA`)
     if (skipped.length) toast.warning(vi ? `Không chuyển được sang "${status}" (workflow không cho phép): ${skipped.join(', ')}` : `Cannot transition to "${status}" (not allowed by workflow): ${skipped.join(', ')}`, { duration: 10000 })
     if (failed.length) toast.error(failed.join('\n'), { duration: 12000 })
-    if (!failed.length) { setStatus(''); setAssignee(''); setPriority(''); setParentChoice('nochange'); setComment(''); setOpts(null); onDone() }
+    if (!failed.length) { setStatus(''); setAssignee(''); setPriority(''); setParentChoice('nochange'); setComment(''); setMentions([]); setOpts(null); onDone() }
   }
 
   const disabled = !data || running
@@ -101,14 +103,14 @@ export function BulkBar({
       {!data && !loadError && <Loader2 className="h-4 w-4 animate-spin self-center text-muted-foreground" />}
       {loadError && <span className="self-center text-destructive">{loadError}</span>}
       <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">Status</span>
+        <span className="text-muted-foreground">{vi ? 'Trạng thái' : 'Status'}</span>
         <select className={cn(selectCls, 'min-w-[150px]')} disabled={disabled} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">{vi ? '— Giữ nguyên —' : '— No change —'}</option>
           {data?.statuses.map((st) => <option key={st.name} value={st.name}>{st.name}{st.available < keys.length ? ` (${st.available}/${keys.length})` : ''}</option>)}
         </select>
       </label>
       <div className="flex w-[160px] flex-col gap-1">
-        <span className="text-muted-foreground">Assignee</span>
+        <span className="text-muted-foreground">{vi ? 'Người làm' : 'Assignee'}</span>
         <AssigneeSelect
           currentName={bulkAssigneeName}
           selectedAccountId={assignee}
@@ -125,14 +127,14 @@ export function BulkBar({
         />
       </div>
       <label className="flex flex-col gap-1">
-        <span className="text-muted-foreground">Priority</span>
+        <span className="text-muted-foreground">{vi ? 'Ưu tiên' : 'Priority'}</span>
         <select className={cn(selectCls, 'min-w-[110px]')} disabled={disabled} value={priority} onChange={(e) => setPriority(e.target.value)}>
           <option value="">{vi ? '— Giữ nguyên —' : '— No change —'}</option>
           {data?.priorities.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </label>
       <div className="flex w-[210px] flex-col gap-1">
-        <span className="text-muted-foreground">Parent</span>
+        <span className="text-muted-foreground">{vi ? 'Mục cha' : 'Parent'}</span>
         <ParentSelect
           value={parentChoice !== 'nochange' && parentChoice !== 'clear' ? parentChoice : null}
           options={data?.parents ?? null}
@@ -147,8 +149,17 @@ export function BulkBar({
         />
       </div>
       <label className="flex min-w-[180px] flex-1 flex-col gap-1">
-        <span className="text-muted-foreground">Comment</span>
-        <input className={selectCls} disabled={disabled} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={vi ? 'Comment cho tất cả issue đã chọn…' : 'Comment on all selected issues…'} />
+        <span className="text-muted-foreground">{vi ? 'Bình luận' : 'Comment'}</span>
+        <MentionCommentInput
+          className={selectCls}
+          disabled={disabled}
+          value={comment}
+          onChange={setComment}
+          onMentionAdded={(u) => setMentions((prev) => (prev.some((x) => x.accountId === u.accountId) ? prev : [...prev, u]))}
+          project={defaultProject}
+          vi={vi}
+          placeholder={vi ? 'Bình luận cho tất cả issue đã chọn (gõ @ để nhắc tên)…' : 'Comment on all selected issues (type @ to mention)…'}
+        />
       </label>
       <button type="button" onClick={apply} disabled={disabled || !hasChange}
         className="inline-flex h-[30px] items-center gap-1.5 rounded-md bg-primary px-3 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">

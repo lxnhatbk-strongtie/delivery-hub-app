@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { LoadingState, StatusMessage } from '@/components/status-message'
-import { CreateJiraModal } from '@/components/create-jira-modal'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson, Project, Settings } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
@@ -57,7 +56,6 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
   const [presets, setPresets] = useState<ReportPreset[]>([])
   const [presetName, setPresetName] = useState('')
   const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
-  const [createOpen, setCreateOpen] = useState(false)
   const selectionEdited = useRef(false)
   const storageAvailable = useRef(true)
   const statusTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
@@ -305,7 +303,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                               <div className="truncate text-[10px] text-muted-foreground">
                                 {p.mode === 'release'
                                   ? p.pairs.map((x) => `${x.project}:${x.version}`).join(', ')
-                                  : `${p.mode} · ${p.projects.join(', ')}`}
+                                  : `${p.mode === 'month' ? (vi ? 'Tháng' : 'Monthly') : (vi ? 'Tuần' : 'Weekly')} · ${p.projects.join(', ')}`}
                               </div>
                             </button>
                             <button
@@ -334,8 +332,8 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                 aria-label={vi ? 'Tự động làm mới' : 'Auto-refresh'}
               >
                 <option value={0}>{vi ? 'Tự làm mới: Tắt' : 'Auto: Off'}</option>
-                <option value={5}>5m</option>
-                <option value={15}>15m</option>
+                <option value={5}>{vi ? '5 phút' : '5m'}</option>
+                <option value={15}>{vi ? '15 phút' : '15m'}</option>
               </select>
             </label>
 
@@ -458,18 +456,8 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
           report={report}
           names={names}
           onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)}
-          onOpenCreate={() => setCreateOpen(true)}
         />
       ) : null}
-
-      <CreateJiraModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        lang={lang}
-        defaultProject={mode === 'release' ? (validPairs[0]?.project ?? '') : (selected[0] ?? '')}
-        defaultVersion={mode === 'release' ? (validPairs[0]?.version ?? '') : ''}
-        onCreated={() => generate(true)}
-      />
     </div>
   )
 }

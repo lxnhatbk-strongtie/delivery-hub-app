@@ -152,7 +152,7 @@ export function CreateJiraModal({
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <h3 className="font-display text-base font-semibold">{title ?? (vi ? 'Tạo JIRA Issue mới' : 'Create JIRA Issue')}</h3>
-          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
+          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={vi ? 'Đóng' : 'Close'}>
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -160,7 +160,7 @@ export function CreateJiraModal({
         <form onSubmit={submit} className="space-y-3.5 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label>{vi ? 'Dự án (Project)' : 'Project'} *</Label>
+              <Label>{vi ? 'Dự án' : 'Project'} *</Label>
               <select className={selectCls} value={projectKey} onChange={(e) => { setProjectKey(e.target.value); setFixVersion('') }} required>
                 <option value="">{vi ? 'Chọn dự án...' : 'Select project...'}</option>
                 {projects.map((p) => (
@@ -169,7 +169,7 @@ export function CreateJiraModal({
               </select>
             </div>
             <div className="space-y-1">
-              <Label>{vi ? 'Loại (Issue Type)' : 'Issue Type'}</Label>
+              <Label>{vi ? 'Loại' : 'Issue Type'}</Label>
               <select className={selectCls} value={issueType} onChange={(e) => setIssueType(e.target.value)} disabled={loadingMeta}>
                 {(meta?.issueTypes ?? [defaultIssueType, 'Task', 'Bug', 'Story']).filter((v, idx, a) => a.indexOf(v) === idx).map((t) => (
                   <option key={t} value={t}>{t}</option>
@@ -179,12 +179,12 @@ export function CreateJiraModal({
           </div>
 
           <div className="space-y-1">
-            <Label>Summary *</Label>
+            <Label>{vi ? 'Tiêu đề' : 'Summary'} *</Label>
             <Input value={summary} onChange={(e) => setSummary(e.target.value)} placeholder={vi ? 'Tiêu đề issue...' : 'Issue summary...'} required />
           </div>
 
           <div className="space-y-1">
-            <Label>{vi ? 'Mô tả (Description)' : 'Description'}</Label>
+            <Label>{vi ? 'Mô tả' : 'Description'}</Label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -200,7 +200,7 @@ export function CreateJiraModal({
               <select className={selectCls} value={fixVersion} onChange={(e) => setFixVersion(e.target.value)} disabled={loadingMeta}>
                 <option value="">{vi ? 'Không chọn' : 'None'}</option>
                 {(meta?.versions ?? []).map((v) => (
-                  <option key={v.name} value={v.name}>{v.name}{v.released ? ' (released)' : ''}</option>
+                  <option key={v.name} value={v.name}>{v.name}{v.released ? (vi ? ' (đã phát hành)' : ' (released)') : ''}</option>
                 ))}
               </select>
             </div>

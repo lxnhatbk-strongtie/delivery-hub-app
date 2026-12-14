@@ -46,7 +46,10 @@ export type Dir = 'asc' | 'desc'
 export const selectCls = 'w-full min-w-[110px] rounded-md border border-border/80 bg-background px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-60'
 export const ghostInputCls = 'w-full min-w-[110px] rounded-md border border-transparent bg-transparent px-1.5 py-1 text-xs transition-colors hover:border-border/80 hover:bg-background/90 focus:border-ring focus:bg-background focus:outline-none focus:ring-2 focus:ring-ring/30 disabled:opacity-60'
 
-export const assigneeLabel = (a: string, lang: Lang) => (lang === 'en' && a === 'Chưa giao' ? 'Unassigned' : a)
+export const assigneeLabel = (a: string, lang: Lang) => {
+  if (!a || a === 'Chưa giao' || a === 'Unassigned') return lang === 'en' ? 'Unassigned' : 'Chưa giao'
+  return a
+}
 
 export function formatParentLabel(parent: ParentOption): string {
   return parent.summary ? `[${parent.key}] ${parent.summary}` : `[${parent.key}]`
@@ -76,7 +79,7 @@ export function AgingBadge({ stage, statusChanged, updated, lang }: { stage: Sta
     <span
       title={lang === 'vi' ? `Ở trạng thái này ${days} ngày chưa đổi` : `In this status for ${days} days`}
       className={cn(
-        'mt-1 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+        'inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
         severe ? 'bg-destructive/15 text-destructive' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
       )}
     >

@@ -55,7 +55,7 @@ export function EnvImportModal({
   const [saving, setSaving] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const parsed = useMemo(() => parseEnvContent(rawText), [rawText])
+  const parsed = useMemo(() => parseEnvContent(rawText, lang), [rawText, lang])
 
   if (!open) return null
 
@@ -156,9 +156,9 @@ export function EnvImportModal({
               apiToken: payload.apiToken,
             }),
           })
-          checks.push(`JIRA OK (${r?.displayName ?? 'connected'})`)
+          checks.push(`JIRA OK (${r?.displayName ?? (vi ? 'đã kết nối' : 'connected')})`)
         } catch (e) {
-          warnings.push(`JIRA: ${e instanceof Error ? e.message : 'failed'}`)
+          warnings.push(`JIRA: ${e instanceof Error ? e.message : (vi ? 'thất bại' : 'failed')}`)
         }
       }
 
@@ -168,9 +168,9 @@ export function EnvImportModal({
             method: 'POST',
             body: JSON.stringify({ apiToken: payload.smartsheetToken }),
           })
-          checks.push(`Smartsheet OK (${r?.displayName || r?.emailAddress || 'connected'})`)
+          checks.push(`Smartsheet OK (${r?.displayName || r?.emailAddress || (vi ? 'đã kết nối' : 'connected')})`)
         } catch (e) {
-          warnings.push(`Smartsheet: ${e instanceof Error ? e.message : 'failed'}`)
+          warnings.push(`Smartsheet: ${e instanceof Error ? e.message : (vi ? 'thất bại' : 'failed')}`)
         }
       }
 
@@ -196,7 +196,7 @@ export function EnvImportModal({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={vi ? 'Import cài đặt từ file .env' : 'Import settings from .env'}
+        aria-label={vi ? 'Nhập cài đặt từ file .env' : 'Import settings from .env'}
       >
         <div className="flex items-center justify-between gap-2 border-b px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -204,13 +204,13 @@ export function EnvImportModal({
               <FileUp className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="font-display text-base font-semibold">{vi ? 'Import cấu hình từ file .env' : 'Import settings from .env'}</h3>
+              <h3 className="font-display text-base font-semibold">{vi ? 'Nhập cấu hình từ file .env' : 'Import settings from .env'}</h3>
               <p className="text-xs text-muted-foreground">
                 {vi ? 'Đọc trực tiếp trên trình duyệt — chỉ lấy 7 biến hợp lệ của Delivery Hub.' : 'Parsed locally in your browser — only the 7 whitelisted Delivery Hub keys are read.'}
               </p>
             </div>
           </div>
-          <button type="button" onClick={resetAndClose} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close">
+          <button type="button" onClick={resetAndClose} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={vi ? 'Đóng' : 'Close'}>
             <X className="h-4 w-4" />
           </button>
         </div>

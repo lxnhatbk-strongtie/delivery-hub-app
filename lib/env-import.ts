@@ -59,19 +59,31 @@ function maskToken(token: string): string {
   return `••••••••${token.slice(-4)}`
 }
 
-function validateBaseUrl(raw: string): { normalized?: string; error?: string } {
+export type EnvLang = 'vi' | 'en'
+
+function validateBaseUrl(raw: string, lang: EnvLang): { normalized?: string; error?: string } {
+  const vi = lang === 'vi'
   try {
     const u = new URL(raw.trim())
     if (u.protocol !== 'https:' || !/\.atlassian\.net$|\.jira\.com$/i.test(u.hostname)) {
-      return { error: 'URL phải có dạng https://<domain>.atlassian.net' }
+      return {
+        error: vi
+          ? 'URL phải có dạng https://<domain>.atlassian.net'
+          : 'URL must be in the format https://<domain>.atlassian.net',
+      }
     }
     return { normalized: `${u.protocol}//${u.hostname}` }
   } catch {
-    return { error: 'URL không hợp lệ (cần https://<domain>.atlassian.net)' }
+    return {
+      error: vi
+        ? 'URL không hợp lệ (cần https://<domain>.atlassian.net)'
+        : 'Invalid URL (expected https://<domain>.atlassian.net)',
+    }
   }
 }
 
-function parseSheets(raw: string): { sheets: ParsedSheet[]; error?: string } {
+function parseSheets(raw: string, lang: EnvLang): { sheets: ParsedSheet[]; error?: string } {
+  const vi = lang === 'vi'
   const trimmed = raw.trim()
   if (!trimmed) return { sheets: [] }
   const seen = new Set<string>()
@@ -100,10 +112,12 @@ function parseSheets(raw: string): { sheets: ParsedSheet[]; error?: string } {
             add(obj.sheetId, obj.name)
           }
         }
-        return bad.length ? { sheets: out, error: `Sheet ID không hợp lệ: ${bad.join(', ')}` } : { sheets: out }
+        return bad.length
+          ? { sheets: out, error: vi ? `Sheet ID không hợp lệ: ${bad.join(', ')}` : `Invalid Sheet ID: ${bad.join(', ')}` }
+          : { sheets: out }
       }
     } catch {
-      return { sheets: [], error: 'JSON SMARTSHEET_SHEETS không hợp lệ' }
+      return { sheets: [], error: vi ? 'JSON SMARTSHEET_SHEETS không hợp lệ' : 'Invalid SMARTSHEET_SHEETS JSON' }
     }
   }
 
@@ -116,10 +130,13 @@ function parseSheets(raw: string): { sheets: ParsedSheet[]; error?: string } {
     add(sheetId, name)
   }
 
-  return bad.length ? { sheets: out, error: `Sheet ID không hợp lệ: ${bad.join(', ')}` } : { sheets: out }
+  return bad.length
+    ? { sheets: out, error: vi ? `Sheet ID không hợp lệ: ${bad.join(', ')}` : `Invalid Sheet ID: ${bad.join(', ')}` }
+    : { sheets: out }
 }
 
-function parseTeamEnv(raw: string): { team: ParsedTeam; error?: string } {
+function parseTeamEnv(raw: string, lang: EnvLang): { team: ParsedTeam; error?: string } {
+  const vi = lang === 'vi'
   const trimmed = raw.trim()
   if (!trimmed) return { team: { emails: [], profiles: {} } }
   const emails: string[] = []
@@ -149,7 +166,7 @@ function parseTeamEnv(raw: string): { team: ParsedTeam; error?: string } {
   }
 
   return bad.length
-    ? { team: { emails, profiles }, error: `Email không hợp lệ: ${bad.slice(0, 3).join(', ')}` }
+    ? { team: { emails, profiles }, error: vi ? `Email không hợp lệ: ${bad.slice(0, 3).join(', ')}` : `Invalid email: ${bad.slice(0, 3).join(', ')}` }
     : { team: { emails, profiles } }
 }
 
@@ -157,7 +174,8 @@ function parseTeamEnv(raw: string): { team: ParsedTeam; error?: string } {
  * Parses a .env file purely in-memory on the client, accepting ONLY the 7 whitelisted
  * Delivery Hub keys and discarding all unknown variables without storing their values.
  */
-export function parseEnvContent(raw: string): ParsedEnvResult {
+export function parseEnvContent(raw: string, lang: EnvLang = 'vi'): ParsedEnvResult {
+  const vi = lang === 'vi'
   const found = new Map<EnvFieldKey, string>()
   let ignoredCount = 0
 
@@ -194,11 +212,11 @@ export function parseEnvContent(raw: string): ParsedEnvResult {
     if (!rawValue) continue
 
     if (key === 'JIRA_BASE_URL') {
-      const { normalized, error } = validateBaseUrl(rawValue)
+      const { normalized, error } = validateBaseUrl(rawValue, lang)
       fields.push({ key, rawValue, displayValue: normalized ?? rawValue, error, parsed: { baseUrl: normalized } })
     } else if (key === 'JIRA_EMAIL') {
       const email = rawValue.trim()
-      const error = EMAIL_RE.test(email) ? undefined : 'Email không hợp lệ'
+      const error = EMAIL_RE.test(email) ? undefined : (vi ? 'Email không hợp lệ' : 'Invalid email')
       fields.push({ key, rawValue, displayValue: email, error, parsed: { jiraEmail: email } })
     } else if (key === 'JIRA_API_TOKEN') {
       fields.push({ key, rawValue, displayValue: maskToken(rawValue), sensitive: true, parsed: { apiToken: rawValue } })
@@ -208,12 +226,14 @@ export function parseEnvContent(raw: string): ParsedEnvResult {
     } else if (key === 'SMARTSHEET_TOKEN') {
       fields.push({ key, rawValue, displayValue: maskToken(rawValue), sensitive: true, parsed: { smartsheetToken: rawValue } })
     } else if (key === 'SMARTSHEET_SHEETS') {
-      const { sheets, error } = parseSheets(rawValue)
+      const { sheets, error } = parseSheets(rawValue, lang)
       const displayValue = sheets.length ? sheets.map((s) => (s.name ? `${s.name} (${s.sheetId})` : s.sheetId)).join(', ') : rawValue
       fields.push({ key, rawValue, displayValue, error, parsed: { sheets } })
     } else if (key === 'TEAM_MEMBERS') {
-      const { team, error } = parseTeamEnv(rawValue)
-      fields.push({ key, rawValue, displayValue: `${team.emails.length} thành viên`, error, parsed: { team } })
+      const { team, error } = parseTeamEnv(rawValue, lang)
+      const count = team.emails.length
+      const displayValue = vi ? `${count} thành viên` : `${count} ${count === 1 ? 'member' : 'members'}`
+      fields.push({ key, rawValue, displayValue, error, parsed: { team } })
     }
   }
 
@@ -227,7 +247,8 @@ export function buildEnvTemplate(input: {
   sheets?: { sheetId: string; name: string }[]
   teamEmails?: string[]
   teamProfiles?: Record<string, { title?: string; location?: string }>
-}): string {
+}, lang: EnvLang = 'vi'): string {
+  const vi = lang === 'vi'
   const sheetsLine = (input.sheets ?? [])
     .filter((s) => s.sheetId)
     .map((s) => (s.name ? `${s.sheetId}:${s.name}` : s.sheetId))
@@ -241,8 +262,12 @@ export function buildEnvTemplate(input: {
     .join(';')
 
   return [
-    '# Delivery Hub — File cấu hình mẫu (KHÔNG chứa API Token cá nhân)',
-    '# Điền Email và API Token của riêng bạn rồi import vào trang Cài đặt (/settings).',
+    vi
+      ? '# Delivery Hub — File cấu hình mẫu (KHÔNG chứa API Token cá nhân)'
+      : '# Delivery Hub — Configuration template (NO personal API tokens included)',
+    vi
+      ? '# Điền Email và API Token của riêng bạn rồi nhập vào trang Cài đặt (/settings).'
+      : '# Fill in your own Email and API Token, then import on the Settings page (/settings).',
     '',
     `JIRA_BASE_URL=${input.baseUrl || 'https://your-domain.atlassian.net'}`,
     'JIRA_EMAIL=your-email@company.com',
@@ -250,11 +275,11 @@ export function buildEnvTemplate(input: {
     '',
     `PINNED_PROJECTS=${(input.pinnedProjects ?? []).join(',')}`,
     '',
-    '# Smartsheet (tùy chọn)',
+    vi ? '# Smartsheet (tùy chọn)' : '# Smartsheet (optional)',
     'SMARTSHEET_TOKEN=',
     `SMARTSHEET_SHEETS=${sheetsLine}`,
     '',
-    '# Danh sách thành viên team (email | chức danh | vị trí)',
+    vi ? '# Danh sách thành viên đội ngũ (email | chức danh | vị trí)' : '# Team members (email | title | location)',
     `TEAM_MEMBERS=${teamLine}`,
     '',
   ].join('\n')

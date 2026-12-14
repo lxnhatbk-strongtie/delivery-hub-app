@@ -8,18 +8,27 @@ export class ApiError extends Error {
   }
 }
 
+function isEnClient(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem('jira-report-lang') === 'en'
+  } catch {
+    return false
+  }
+}
+
 export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const en = isEnClient();
   let res: Response;
   try {
     res = await fetch(url, { cache: 'no-store', ...(init ?? {}), headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
   } catch (e) {
     console.error('Network error', url, e);
-    throw new ApiError('Không thể kết nối tới máy chủ.', 'NETWORK', 0);
+    throw new ApiError(en ? 'Could not connect to the server.' : 'Không thể kết nối tới máy chủ.', 'NETWORK', 0);
   }
   const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (body?.code === 'NOT_CONFIGURED') throw new ApiError(body?.error ?? 'Chưa cấu hình JIRA.', 'NOT_CONFIGURED', 412);
+  if (body?.code === 'NOT_CONFIGURED') throw new ApiError(body?.error ?? (en ? 'JIRA is not configured.' : 'Chưa cấu hình JIRA.'), 'NOT_CONFIGURED', 412);
   if (!res.ok) {
-    const err = new ApiError(body?.error ?? `Lỗi ${res.status}`, body?.code ?? 'ERROR', res.status);
+    const err = new ApiError(body?.error ?? (en ? `Error ${res.status}` : `Lỗi ${res.status}`), body?.code ?? 'ERROR', res.status);
     console.error('API error', url, err.message);
     throw err;
   }

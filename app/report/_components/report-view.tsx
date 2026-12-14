@@ -9,12 +9,11 @@ import { IssueRowData, IssueTable, MeBadge } from '@/components/issue-table'
 import { useMe } from '@/components/use-me'
 import { StagePipeline } from '@/components/stage-pipeline'
 import { CountFlash } from '@/components/count-flash'
-import { STAGES, Stage, StageCounts, issueUrl, pctOf, totalOf } from '@/lib/stages'
+import { STAGES, Stage, StageCounts, pctOf, totalOf } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN, isoWeek } from '@/lib/week'
 import { CumulativeChart, CumulativePoint } from './cumulative-chart'
 import { StatusPieChart } from './status-pie-chart'
-import { ReleaseNotesModal, ReleaseReadinessCard, ReportActionsBar } from './release-readiness'
 
 export type ReportIssue = {
   key: string; summary: string; status: string; stage: Stage; priority: string; assignee: string; dueDate: string | null;
@@ -59,50 +58,6 @@ export function periodLabel(r: Pick<Report, 'period'>, lang: Lang): string {
     return vi ? `Tháng ${Number(m)}/${y}` : `Month ${m}/${y}`
   }
   return `${vi ? 'Tuần' : 'Week'} ${isoWeek(p.start)} (${fmtVN(p.start)} – ${fmtVN(p.end)})`
-}
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-export function buildReportText(r: Report, names: Map<string, string>, lang: Lang, format: 'text' | 'html'): string {
-  const vi = lang === 'vi'
-  const total = totalOf(r.stages)
-  const L: string[] = []
-  const none = vi ? '(không có)' : '(none)'
-  const keyOut = (k: string) => (format === 'html' ? `<a href="${issueUrl(r.baseUrl, k)}">${k}</a>` : `${k} (${issueUrl(r.baseUrl, k)})`)
-  const t = (s: string) => (format === 'html' ? esc(s) : s)
-  const head = (s: string) => (format === 'html' ? `<h3>${esc(s)}</h3>` : s)
-  const items: string[] = []
-  const flush = () => {
-    if (format === 'html') L.push(items.length ? `<ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>` : `<p>${none}</p>`)
-    else L.push(...(items.length ? items.map((x) => `  - ${x}`) : [`  ${none}`]), '')
-    items.length = 0
-  }
-  const issue = (i: ReportIssue, extra = '') => `${keyOut(i.key)} ${t(i.summary)} — ${t(fmtAssignee(i.assignee, lang))} [${t(i.status)}]${t(extra)}`
-
-  L.push(format === 'html' ? `<h2>${esc(`${vi ? 'BÁO CÁO' : 'REPORT'} · ${periodLabel(r, lang)}`)}</h2>` : `${vi ? 'BÁO CÁO' : 'REPORT'} · ${periodLabel(r, lang)}`)
-  L.push(format === 'html' ? `<p>${esc(`${vi ? 'Dự án' : 'Projects'}: ${projectLabel(r.projects, names)}`)}</p>` : `${vi ? 'Dự án' : 'Projects'}: ${projectLabel(r.projects, names)}`)
-  if (format === 'text') L.push('')
-  L.push(head(vi ? 'TÓM TẮT THEO TRẠNG THÁI' : 'STATUS SUMMARY'))
-  STAGES.forEach((s) => items.push(t(`${s.label[lang]}: ${r.stages[s.id]} (${pctOf(r.stages[s.id], total)}%)`)))
-  flush()
-  STAGES.forEach((s) => {
-    const list = r.lists[s.id] ?? []
-    L.push(head(`${s.label[lang].toUpperCase()} (${list.length})`))
-    list.forEach((i) => items.push(issue(i, s.id === 'done' && i.doneAt ? ` (${vi ? 'xong' : 'done'} ${fmtVN(i.doneAt)})` : i.dueDate ? ` · ${vi ? 'hạn' : 'due'} ${fmtVN(i.dueDate)}` : '')))
-    flush()
-  })
-  L.push(head(`${vi ? 'VƯỚNG MẮC / RỦI RO' : 'BLOCKERS / RISKS'} (${r.blockers.length})`))
-  r.blockers.forEach((i) => items.push(issue(i, ` — ${(i.reasons ?? []).map((x) => (vi ? x : REASON_TR_EN[x] ?? x)).join(', ')}`)))
-  flush()
-  L.push(head(`${r.period.mode === 'release' ? 'RELEASE' : vi ? 'RELEASE SẮP TỚI' : 'UPCOMING RELEASES'} (${r.upcoming.length})`))
-  r.upcoming.forEach((v) => items.push(t(`${v.project} · ${v.name} — ${fmtVN(v.releaseDate)}${v.overdue ? (vi ? ' (QUÁ HẠN)' : ' (OVERDUE)') : ''} — ${Math.round(v.pct * 100)}% (${v.done}/${v.total})`)))
-  flush()
-  if (r.released.length > 0) {
-    L.push(head(`${vi ? 'ĐÃ PHÁT HÀNH TRONG KỲ' : 'RELEASED IN PERIOD'} (${r.released.length})`))
-    r.released.forEach((v) => items.push(t(`${v.project} · ${v.name} — ${fmtVN(v.releaseDate)}`)))
-    flush()
-  }
-  return format === 'html' ? L.join('\n') : L.join('\n').trimEnd()
 }
 
 function IssueRow({ i, baseUrl, meta, lang }: { i: ReportIssue; baseUrl: string; meta?: React.ReactNode; lang: Lang }) {
@@ -172,7 +127,7 @@ function StageList({ stage, list, r, lang, onIssueSaved }: { stage: Stage; list:
     due: stage === 'done' ? i.doneAt : i.dueDate, updated: i.updated, statusChanged: i.statusChanged,
     project: i.project, type: i.issueType, parent: i.parent ?? null,
   }))
-  return <IssueTable rows={rows} baseUrl={r.baseUrl} lang={lang} showProject={r.projects.length > 1} editable onIssueSaved={onIssueSaved} empty={vi ? 'Không có issue nào ở trạng thái này.' : 'No issues in this status.'} />
+  return <IssueTable rows={rows} baseUrl={r.baseUrl} lang={lang} editable onIssueSaved={onIssueSaved} empty={vi ? 'Không có issue nào ở trạng thái này.' : 'No issues in this status.'} />
 }
 
 function StatusTabs({ counts, total, active, onChange, lang, group }: { counts: StageCounts; total: number; active: Stage; onChange: (s: Stage) => void; lang: Lang; group: string }) {
@@ -223,9 +178,9 @@ function UatTracker({ r, lang, onIssueSaved }: { r: Report; lang: Lang; onIssueS
       header={
         <h2 className="flex flex-wrap items-center gap-2 font-display text-base font-semibold">
           <span className="rounded-md bg-primary/10 p-1.5 text-primary"><ClipboardCheck className="h-4 w-4" /></span>
-          UAT Tracking
+          {vi ? 'Theo dõi UAT' : 'UAT Tracking'}
           <span className="ml-1 rounded-full bg-muted px-2 py-0.5 font-mono text-xs">{total}</span>
-          <span className="text-xs font-normal text-muted-foreground">{vi ? 'Ticket có "UAT" trong summary' : 'Tickets with "UAT" in the summary'}</span>
+          <span className="text-xs font-normal text-muted-foreground">{vi ? 'Ticket có "UAT" trong tiêu đề' : 'Tickets with "UAT" in the summary'}</span>
         </h2>
       }
     >
@@ -247,11 +202,10 @@ function UatTracker({ r, lang, onIssueSaved }: { r: Report; lang: Lang; onIssueS
   )
 }
 
-export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { report: Report; names: Map<string, string>; onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void; onOpenCreate?: () => void }) {
+export function ReportView({ report: r, names, onIssueSaved }: { report: Report; names: Map<string, string>; onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void }) {
   const { lang } = useLanguage()
   const vi = lang === 'vi'
   const [picked, setPicked] = useState<{ id: string; stage: Stage } | null>(null)
-  const [notesOpen, setNotesOpen] = useState(false)
   const active = picked?.id === r.generatedAt ? picked.stage : biggestStage(r.stages)
   const setActive = (stage: Stage) => setPicked({ id: r.generatedAt, stage })
   const total = totalOf(r.stages)
@@ -266,14 +220,11 @@ export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { r
   return (
     <div className="space-y-4">
       <div className="print-card rounded-lg bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
-            </p>
-            <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
-          </div>
-          <ReportActionsBar report={r} names={names} lang={lang} onOpenCreate={onOpenCreate} onOpenNotes={() => setNotesOpen(true)} />
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
+          </p>
+          <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
         </div>
         <div className="no-print mt-2 flex flex-wrap gap-2">
           {r.projects.map((k) => (
@@ -316,8 +267,6 @@ export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { r
           <StagePipeline counts={r.stages} lang={lang} active={active} onSelect={setActive} />
         </div>
       </div>
-
-      <ReleaseReadinessCard report={r} lang={lang} />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="xl:col-span-7">
@@ -394,7 +343,7 @@ export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { r
             {r.released.map((v) => (
               <li key={`${v.project}-${v.name}`} className="flex justify-between rounded-md bg-muted/50 px-3 py-2 text-sm">
                 <span><span className="font-mono text-xs text-muted-foreground">{v.project}</span> · {v.name}</span>
-                <span className="text-xs text-muted-foreground">{fmtVN(v.releaseDate)} · {v.total} issue</span>
+                <span className="text-xs text-muted-foreground">{fmtVN(v.releaseDate)} · {v.total} {vi ? 'issue' : v.total === 1 ? 'issue' : 'issues'}</span>
               </li>
             ))}
           </ul>
@@ -407,8 +356,6 @@ export function ReportView({ report: r, names, onIssueSaved, onOpenCreate }: { r
           ? '"Ready to Launch" được tính là Done. "Vướng mắc" gồm issue có trạng thái/nhãn Blocked/On hold, ưu tiên Blocker hoặc đã quá due date.'
           : '"Ready to Launch" counts as Done. "Blockers" include issues with Blocked/On hold status or label, Blocker priority, or past due date.'}
       </p>
-
-      <ReleaseNotesModal open={notesOpen} onClose={() => setNotesOpen(false)} report={r} names={names} lang={lang} />
     </div>
   )
 }

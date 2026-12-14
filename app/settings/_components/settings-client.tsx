@@ -222,7 +222,7 @@ export function SettingsClient() {
     try {
       setPreview(await fetchJson<Preview>('/api/settings/team-preview', { method: 'POST', body: JSON.stringify({ emails }) }))
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Error')
+      toast.error(e instanceof Error ? e.message : (vi ? 'Đã xảy ra lỗi' : 'Error'))
     } finally { setBusy(null) }
   }
 
@@ -247,7 +247,7 @@ export function SettingsClient() {
       sheets: sheets.filter((s) => s.sheetId),
       teamEmails: emails,
       teamProfiles: parsedTeam.profiles,
-    })
+    }, lang)
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
@@ -275,7 +275,7 @@ export function SettingsClient() {
   const nav: { id: SettingsTab; label: string; icon: ReactNode; dirty: boolean }[] = [
     { id: 'jira', label: 'JIRA', icon: <Globe className="h-4 w-4" />, dirty: jiraDirty },
     { id: 'smartsheet', label: 'Smartsheet', icon: <Sheet className="h-4 w-4" />, dirty: ssDirty },
-    { id: 'team', label: 'Team', icon: <Users className="h-4 w-4" />, dirty: teamDirty },
+    { id: 'team', label: vi ? 'Đội ngũ' : 'Team', icon: <Users className="h-4 w-4" />, dirty: teamDirty },
   ]
 
   return (
@@ -283,7 +283,7 @@ export function SettingsClient() {
       <PageHeader
         title={vi ? 'Cài đặt' : 'Settings'}
         description={vi
-          ? 'Kết nối JIRA và Smartsheet, và khai báo team Engineering Technology. Token được mã hóa trên máy cá nhân và không bao giờ gửi về trình duyệt. Mỗi mục lưu riêng.'
+          ? 'Kết nối JIRA và Smartsheet, và khai báo đội ngũ Engineering Technology. Token được mã hóa trên máy cá nhân và không bao giờ gửi về trình duyệt. Mỗi mục lưu riêng.'
           : 'Connect JIRA and Smartsheet and define the Engineering Technology team. Tokens are encrypted on this machine and never sent back to the browser. Each section saves on its own.'}
         actions={
           <>
@@ -293,7 +293,7 @@ export function SettingsClient() {
             </Button>
             <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
               <FileUp className="mr-1.5 h-3.5 w-3.5" />
-              {vi ? 'Import từ .env' : 'Import .env'}
+              {vi ? 'Nhập từ .env' : 'Import .env'}
             </Button>
           </>
         }
@@ -305,12 +305,12 @@ export function SettingsClient() {
             <FileUp className="h-4 w-4 shrink-0 text-primary" />
             <span>
               {vi
-                ? 'Thiết lập nhanh? Kéo thả hoặc dán file .env của bạn để tự động điền toàn bộ JIRA, Smartsheet & Team.'
+                ? 'Thiết lập nhanh? Kéo thả hoặc dán file .env của bạn để tự động điền toàn bộ JIRA, Smartsheet & Đội ngũ.'
                 : 'Quick setup? Drop or paste your .env file to populate JIRA, Smartsheet & Team settings at once.'}
             </span>
           </div>
           <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
-            {vi ? 'Import .env ngay' : 'Import .env now'}
+            {vi ? 'Nhập .env ngay' : 'Import .env now'}
           </Button>
         </div>
       )}
@@ -440,7 +440,7 @@ export function SettingsClient() {
 
           <div className="space-y-3 border-t pt-5">
             <div>
-              <Label>{vi ? 'Smartsheet page IDs' : 'Smartsheet page IDs'}</Label>
+              <Label>{vi ? 'Danh sách Smartsheet Page ID' : 'Smartsheet Page IDs'}</Label>
               <p className="mt-1 text-xs text-muted-foreground">
                 {vi ? 'Danh sách sheet feedback (có thể khai báo mặc định qua SMARTSHEET_SHEETS trong .env.local) — sửa, xóa hoặc thêm sheet mới. Page ID là dãy số trong Properties của sheet trên Smartsheet. Tên hiển thị có thể để trống.' : 'Feedback sheets (defaults can be configured via SMARTSHEET_SHEETS in .env.local) — edit, remove or add new ones. The ID is the number in the sheet’s Properties on Smartsheet. Display name is optional.'}
               </p>
@@ -468,8 +468,8 @@ export function SettingsClient() {
       {activeTab === 'team' && (
       <form id="panel-team" role="tabpanel" aria-labelledby="tab-team" onSubmit={saveTeam}>
         <Section
-          id="team" icon={<Users className="h-5 w-5" />} title="Engineering Technology team"
-          desc={vi ? 'Xác định dự án của team cho mục Upcoming releases ở trang Tổng quan.' : 'Defines the team’s projects for Upcoming releases on the Overview page.'}
+          id="team" icon={<Users className="h-5 w-5" />} title={vi ? 'Đội ngũ Engineering Technology' : 'Engineering Technology team'}
+          desc={vi ? 'Xác định dự án của team cho mục Release sắp tới ở trang Tổng quan.' : 'Defines the team’s projects for Upcoming releases on the Overview page.'}
           dirty={teamDirty} dirtyLabel={dirtyLabel}
           badge={(settings.teamEmails?.length ?? 0) > 0 ? <Badge tone="ok">{settings.teamEmails?.length} {vi ? 'thành viên' : 'members'}</Badge> : <Badge tone="muted">{vi ? 'Category Engineering' : 'Engineering category'}</Badge>}
           footer={

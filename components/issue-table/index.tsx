@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, PanelRightOpen, Rows3, Search, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, PanelRightOpen, Search, X } from 'lucide-react'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
@@ -34,7 +34,6 @@ export function IssueTable({
   baseUrl,
   lang,
   showDaysLate = false,
-  showProject = false,
   editable = false,
   showAssignmentNotifications = false,
   onIssueSaved,
@@ -44,7 +43,6 @@ export function IssueTable({
   baseUrl: string
   lang: Lang
   showDaysLate?: boolean
-  showProject?: boolean
   editable?: boolean
   showAssignmentNotifications?: boolean
   onIssueSaved?: (key: string, patch: Partial<IssueRowData>) => void
@@ -64,23 +62,6 @@ export function IssueTable({
   const [bulk, setBulk] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [detailKey, setDetailKey] = useState<string | null>(null)
-  const [compact, setCompact] = useState(false)
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      try {
-        if (localStorage.getItem('delivery-hub-table-compact') === '1') setCompact(true)
-      } catch {}
-    })
-  }, [])
-
-  const toggleCompact = () => {
-    setCompact((c) => {
-      const next = !c
-      try { localStorage.setItem('delivery-hub-table-compact', next ? '1' : '0') } catch {}
-      return next
-    })
-  }
 
   const [q, setQ] = useState('')
   const [fAssignee, setFAssignee] = useState('')
@@ -135,12 +116,11 @@ export function IssueTable({
   const cols: { key: SortKey; label: string; right?: boolean; show: boolean; cls?: string }[] = [
     { key: 'type', label: '', show: true },
     { key: 'key', label: 'Key', show: true, cls: 'w-[92px]' },
-    { key: 'project', label: vi ? 'Dự án' : 'Project', show: showProject },
-    { key: 'summary', label: vi ? 'Tiêu đề' : 'Summary', show: true },
-    { key: 'status', label: vi ? 'Trạng thái' : 'Status', show: true, cls: 'w-[144px]' },
+    { key: 'summary', label: vi ? 'Tiêu đề' : 'Summary', show: true, cls: 'w-[24%] max-w-[320px]' },
+    { key: 'status', label: vi ? 'Trạng thái' : 'Status', show: true, cls: 'w-[196px]' },
     { key: 'assignee', label: vi ? 'Người làm' : 'Assignee', show: true, cls: 'w-[116px]' },
     { key: 'priority', label: vi ? 'Ưu tiên' : 'Priority', show: true, cls: 'w-[104px]' },
-    { key: 'parent', label: 'Parent', show: true, cls: 'w-[220px]' },
+    { key: 'parent', label: vi ? 'Mục cha' : 'Parent', show: true, cls: 'w-[220px]' },
     { key: 'days_late', label: vi ? 'Số ngày trễ' : 'Days late', right: true, show: showDaysLate },
   ]
 
@@ -152,7 +132,7 @@ export function IssueTable({
             <button type="button" onClick={toggleBulk}
               className={cn('inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors', bulk ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
               {bulk ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
-              {bulk ? (vi ? 'Tắt Bulk change' : 'Exit bulk change') : 'Bulk change'}
+              {bulk ? (vi ? 'Tắt sửa hàng loạt' : 'Exit bulk change') : (vi ? 'Sửa hàng loạt' : 'Bulk change')}
             </button>
           )}
           {rows.length > 3 && <>
@@ -162,15 +142,15 @@ export function IssueTable({
             </div>
             <select className={cn(selectCls, 'w-auto')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)}>
               <option value="">{vi ? 'Mọi người làm' : 'All assignees'}</option>
-              {assignees.map((v) => <option key={v} value={v}>{v}</option>)}
+              {assignees.map((v) => <option key={v} value={v}>{assigneeLabel(v, lang)}</option>)}
             </select>
             <select className={cn(selectCls, 'w-auto')} value={fPriority} onChange={(e) => setFPriority(e.target.value)}>
               <option value="">{vi ? 'Mọi ưu tiên' : 'All priorities'}</option>
               {priorities.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
             <select className={cn(selectCls, 'w-auto max-w-[200px]')} value={fParent} onChange={(e) => setFParent(e.target.value)}>
-              <option value="">{vi ? 'Mọi parent' : 'All parents'}</option>
-              {hasNoParent && <option value="__none">{vi ? 'Không có parent' : 'No parent'}</option>}
+              <option value="">{vi ? 'Mọi mục cha' : 'All parents'}</option>
+              {hasNoParent && <option value="__none">{vi ? 'Không có mục cha' : 'No parent'}</option>}
               {parentFilterOpts.map((p) => <option key={p.key} value={p.key}>{formatParentLabel(p)}</option>)}
             </select>
             {types.length > 1 && (
@@ -187,18 +167,6 @@ export function IssueTable({
             )}
           </>}
           {showAssignmentNotifications && <AssignmentNotifications vi={vi} baseUrl={baseUrl} />}
-          <button
-            type="button"
-            onClick={toggleCompact}
-            title={compact ? (vi ? 'Chế độ bảng thoáng' : 'Comfortable density') : (vi ? 'Chế độ bảng gọn' : 'Compact density')}
-            className={cn(
-              'ml-auto inline-flex h-[30px] shrink-0 items-center gap-1 rounded-md border px-2 font-medium transition-colors',
-              compact ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )}
-          >
-            <Rows3 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{compact ? (vi ? 'Gọn' : 'Compact') : (vi ? 'Thoáng' : 'Normal')}</span>
-          </button>
         </div>
       )}
       {bulk && selectedKeys.length > 0 && <BulkBar keys={selectedKeys} vi={vi} onSaved={onSaved} onDone={() => setPicked(new Set())} />}
@@ -229,18 +197,17 @@ export function IssueTable({
                   </th>
                 )
               })}
-              {editable && <th className="w-[160px] px-2 py-2 text-xs font-medium">Comment</th>}
+              {editable && <th className="w-[160px] px-2 py-2 text-xs font-medium">{vi ? 'Bình luận' : 'Comment'}</th>}
             </tr>
           </thead>
           <tbody>
             {sorted.map((r) => {
               const mine = isMe(r.assignee)
-              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showProject={showProject} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} onOpenDetail={setDetailKey} compact={compact} />
-              const pad = compact ? 'py-1' : 'py-2'
+              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} onOpenDetail={setDetailKey} />
               return (
                 <tr key={r.key} className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5')}>
-                  <td className={cn('w-6 px-1.5 align-top', pad)}><TypeIcon type={r.type} /></td>
-                  <td className={cn('w-[108px] whitespace-nowrap px-2 align-top', pad)}>
+                  <td className="w-6 px-1.5 py-2 align-top"><TypeIcon type={r.type} /></td>
+                  <td className="w-[108px] whitespace-nowrap px-2 py-2 align-top">
                     <div className="flex items-center gap-1">
                       <IssueKeyLink baseUrl={baseUrl} issueKey={r.key} />
                       <button
@@ -254,18 +221,19 @@ export function IssueTable({
                       </button>
                     </div>
                   </td>
-                  {showProject && <td className={cn('whitespace-nowrap px-2 align-top font-mono text-xs text-muted-foreground', pad)}>{r.project}</td>}
-                  <td className={cn('px-2 align-top', pad)}>{r.summary}</td>
-                  <td className={cn('w-[144px] max-w-[144px] px-2 align-top', pad)} title={r.status}>
-                    <StageBadge stage={r.stage} status={r.status} lang={lang} />
-                    <div><AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} /></div>
+                  <td className="w-[24%] max-w-[320px] px-2 py-2 align-top text-xs">{r.summary}</td>
+                  <td className="w-[196px] whitespace-nowrap px-2 py-2 align-top" title={r.status}>
+                    <div className="flex items-center gap-1.5">
+                      <StageBadge stage={r.stage} status={r.status} lang={lang} />
+                      <AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} />
+                    </div>
                   </td>
-                  <td className={cn('w-[116px] max-w-[116px] px-2 align-top', pad, mine ? 'font-medium text-primary' : 'text-muted-foreground')} title={assigneeLabel(r.assignee, lang)}>
+                  <td className={cn('w-[116px] max-w-[116px] px-2 py-2 align-top text-xs', mine ? 'font-medium text-primary' : 'text-muted-foreground')} title={assigneeLabel(r.assignee, lang)}>
                     <span className="flex min-w-0 items-center gap-1.5">{mine && <MeBadge lang={lang} />}<span className="truncate">{assigneeLabel(r.assignee, lang)}</span></span>
                   </td>
-                  <td className={cn('w-[104px] whitespace-nowrap px-2 align-top', pad)}><PriorityBadge priority={r.priority} /></td>
-                  <td className={cn('px-2 align-top', pad)}><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
-                  {showDaysLate && <td className={cn('px-2 text-right align-top font-mono text-destructive', pad)}>{r.days_late ?? 0}</td>}
+                  <td className="w-[104px] whitespace-nowrap px-2 py-2 align-top"><PriorityBadge priority={r.priority} /></td>
+                  <td className="px-2 py-2 align-top"><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
+                  {showDaysLate && <td className="px-2 py-2 text-right align-top font-mono text-destructive">{r.days_late ?? 0}</td>}
                 </tr>
               )
             })}

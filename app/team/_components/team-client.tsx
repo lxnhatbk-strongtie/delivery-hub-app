@@ -33,8 +33,8 @@ function tzOf(location: string): string | null {
   return null
 }
 
-function localTime(tz: string, now: Date): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' }).format(now)
+function localTime(tz: string, now: Date, vi: boolean): string {
+  return new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' }).format(now)
 }
 
 function daysUntil(date: string, today: string): number {
@@ -88,7 +88,7 @@ function WorkloadBar({ m, vi }: { m: Member; vi: boolean }) {
       <div className="grid grid-cols-4 gap-1 text-center">
         <div className="rounded bg-background/80 px-1 py-1">
           <div className="font-mono text-sm font-bold text-foreground">{m.open}</div>
-          <div className="text-[10px] text-muted-foreground">Open</div>
+          <div className="text-[10px] text-muted-foreground">{vi ? 'Đang mở' : 'Open'}</div>
         </div>
         <div className={cn('rounded px-1 py-1', m.inProgress >= 5 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-blue-500/10 text-blue-700 dark:text-blue-300')}>
           <div className="font-mono text-sm font-bold">{m.inProgress}</div>
@@ -100,11 +100,14 @@ function WorkloadBar({ m, vi }: { m: Member; vi: boolean }) {
         </div>
         <div className="rounded bg-emerald-500/10 px-1 py-1 text-emerald-700 dark:text-emerald-300">
           <div className="font-mono text-sm font-bold">{m.doneMonth}</div>
-          <div className="text-[10px] opacity-80">Done 30d</div>
+          <div className="text-[10px] opacity-80">{vi ? 'Xong 30 ngày' : 'Done 30d'}</div>
         </div>
       </div>
       {total > 0 && (
-        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted" title={`In Progress: ${m.inProgress} · Open: ${otherOpen} · Done 30d: ${m.doneMonth}`}>
+        <div
+          className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted"
+          title={vi ? `Đang làm: ${m.inProgress} · Đang mở khác: ${otherOpen} · Xong 30 ngày: ${m.doneMonth}` : `In Progress: ${m.inProgress} · Other Open: ${otherOpen} · Done 30d: ${m.doneMonth}`}
+        >
           {inProgPct > 0 && <div className="bg-blue-500" style={{ width: `${inProgPct}%` }} />}
           {otherOpenPct > 0 && <div className="bg-slate-400" style={{ width: `${otherOpenPct}%` }} />}
           {donePct > 0 && <div className="bg-emerald-500" style={{ width: `${donePct}%` }} />}
@@ -147,7 +150,7 @@ function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Dat
           {(m.location || tz) && (
             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               {m.location && <span>{m.location}</span>}
-              {tz && <span className="inline-flex items-center gap-0.5" title={tz}><Clock className="h-3 w-3" />{localTime(tz, now)}</span>}
+              {tz && <span className="inline-flex items-center gap-0.5" title={tz}><Clock className="h-3 w-3" />{localTime(tz, now, vi)}</span>}
             </div>
           )}
         </div>
@@ -179,7 +182,7 @@ function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Dat
                         title={vi ? `Mở báo cáo ${p.key}${p.version ? ` · ${p.version.name}` : ''}` : `Open report ${p.key}${p.version ? ` · ${p.version.name}` : ''}`}
                       >
                         <span className="shrink-0 rounded border bg-background px-1.5 py-0.5 font-mono font-semibold group-hover:border-primary group-hover:text-primary">{p.key}</span>
-                        {p.isLead && <span title={vi ? 'Project lead' : 'Project lead'} className="shrink-0 text-amber-500"><Crown className="h-3.5 w-3.5" /></span>}
+                        {p.isLead && <span title={vi ? 'Trưởng dự án' : 'Project lead'} className="shrink-0 text-amber-500"><Crown className="h-3.5 w-3.5" /></span>}
                         <span className="min-w-0 flex-1 truncate text-muted-foreground group-hover:text-foreground" title={p.name}>{p.name}</span>
                         {p.version && (() => {
                           const v = p.version
@@ -270,7 +273,7 @@ function WorkloadMatrix({ members, vi, baseUrl }: { members: Member[]; vi: boole
               </th>
               <th className="px-3 py-2.5 font-medium">
                 <button type="button" onClick={() => setSortBy('open')} className={cn('hover:text-foreground', sortBy === 'open' && 'font-bold text-primary')}>
-                  Open
+                  {vi ? 'Đang mở' : 'Open'}
                 </button>
               </th>
               <th className="px-3 py-2.5 font-medium">
@@ -280,7 +283,7 @@ function WorkloadMatrix({ members, vi, baseUrl }: { members: Member[]; vi: boole
               </th>
               <th className="px-3 py-2.5 font-medium">
                 <button type="button" onClick={() => setSortBy('doneMonth')} className={cn('hover:text-foreground', sortBy === 'doneMonth' && 'font-bold text-primary')}>
-                  Done 30d
+                  {vi ? 'Xong 30 ngày' : 'Done 30d'}
                 </button>
               </th>
               <th className="w-56 px-3 py-2.5 font-medium">{vi ? 'Phân bổ tải' : 'Load Distribution'}</th>
@@ -424,7 +427,7 @@ export function TeamClient() {
                 onClick={() => setView('workload')}
                 className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'workload' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
               >
-                <BarChart2 className="h-3.5 w-3.5" />Workload
+                <BarChart2 className="h-3.5 w-3.5" />{vi ? 'Tải công việc' : 'Workload'}
               </button>
             </div>
             <div className="relative">
@@ -447,7 +450,7 @@ export function TeamClient() {
       ) : !data.configured ? (
         <div className="flex min-h-[220px] flex-col items-center justify-center gap-3 rounded-lg bg-card p-10 text-center shadow-sm">
           <Users className="h-8 w-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">{vi ? 'Chưa có thành viên nào. Thêm email ở Cài đặt → ET team.' : 'No members yet. Add emails in Settings → ET team.'}</p>
+          <p className="text-sm text-muted-foreground">{vi ? 'Chưa có thành viên nào. Thêm email ở Cài đặt → Đội ngũ.' : 'No members yet. Add emails in Settings → Team.'}</p>
           <Button asChild size="sm"><Link href="/settings">{vi ? 'Mở Cài đặt' : 'Open Settings'}</Link></Button>
         </div>
       ) : view === 'workload' ? (

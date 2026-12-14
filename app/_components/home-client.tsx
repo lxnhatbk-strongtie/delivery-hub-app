@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage, Lang } from '@/components/language-provider'
-import { StagePipeline } from '@/components/stage-pipeline'
+import { StageBar } from '@/components/stage-pipeline'
 import { fetchJson, savePinned, Project, Settings } from '@/lib/api-client'
 import { pctOf, StageCounts } from '@/lib/stages'
 import { cn } from '@/lib/utils'
@@ -83,7 +83,7 @@ function UpcomingReleases({ lang }: { lang: Lang }) {
     <section className="rounded-lg bg-card p-4 shadow-sm">
       <h2 className="mb-3 flex items-center gap-2 font-display text-base font-semibold">
         <CalendarClock className="h-4 w-4 text-primary" />
-        Upcoming releases · Engineering Technology
+        {vi ? 'Release sắp tới · Engineering Technology' : 'Upcoming releases · Engineering Technology'}
       </h2>
       {!items ? (
         <div className="flex gap-2"><Skeleton className="h-9 w-56" /><Skeleton className="h-9 w-56" /><Skeleton className="h-9 w-56" /></div>
@@ -98,7 +98,7 @@ function UpcomingReleases({ lang }: { lang: Lang }) {
               <Link
                 key={`${r.project}::${r.version}`}
                 href={`/report?mode=release&rel=${encodeURIComponent(`${r.project}::${r.version}`)}`}
-                title={`${r.description || (vi ? 'Không có mô tả' : 'No description')}${pct !== null ? `\n${r.done}/${r.total} issue Done (${pct}%)` : ''}${risk !== 'none' ? `\n${vi ? 'Cảnh báo: sắp release nhưng chưa xong' : 'Warning: release is near but work is not done'}` : ''}`}
+                title={`${r.description || (vi ? 'Không có mô tả' : 'No description')}${pct !== null ? `\n${r.done}/${r.total} ${vi ? 'issue hoàn thành' : 'issues Done'} (${pct}%)` : ''}${risk !== 'none' ? `\n${vi ? 'Cảnh báo: sắp release nhưng chưa xong' : 'Warning: release is near but work is not done'}` : ''}`}
                 className={cn('flex h-[116px] w-[200px] shrink-0 flex-col justify-between rounded-lg border bg-muted/40 px-3 py-2 text-xs transition-colors hover:bg-accent', risk === 'warn' && 'border-orange-400 bg-orange-500/5', risk === 'high' && 'border-red-500 bg-red-500/5')}
               >
                 <div className="truncate text-sm font-bold text-primary">{r.project} - {r.version}</div>
@@ -140,6 +140,67 @@ function UpcomingReleases({ lang }: { lang: Lang }) {
 
 function getActiveStats(stats: Stats, selectedVersion: string): Stats | VersionStat {
   return selectedVersion === 'all' ? stats : stats.versions?.find((v) => v.name === selectedVersion) ?? stats
+}
+
+function CompactStageSummary({ counts, total, lang }: { counts: StageCounts; total: number; lang: Lang }) {
+  const vi = lang === 'vi'
+  const locale = vi ? 'vi-VN' : 'en-US'
+  const buckets = [
+    {
+      id: 'backlog',
+      label: vi ? 'Chờ làm' : 'Backlog',
+      count: (counts.open ?? 0) + (counts.analysis ?? 0),
+      dot: 'bg-slate-400',
+      text: 'text-slate-600 dark:text-slate-300',
+      hint: `Analysis & Estimation: ${counts.open ?? 0} · Ready to Dev: ${counts.analysis ?? 0}`,
+    },
+    {
+      id: 'dev',
+      label: vi ? 'Đang Dev' : 'In Dev',
+      count: counts.in_dev ?? 0,
+      dot: 'bg-blue-600',
+      text: 'text-blue-600 dark:text-blue-400',
+      hint: `In Development: ${counts.in_dev ?? 0}`,
+    },
+    {
+      id: 'qa_uat',
+      label: 'QA / UAT',
+      count: (counts.ready_qa ?? 0) + (counts.in_qa ?? 0) + (counts.ready_uat ?? 0) + (counts.in_uat ?? 0),
+      dot: 'bg-teal-600',
+      text: 'text-teal-600 dark:text-teal-400',
+      hint: `Ready to QA: ${counts.ready_qa ?? 0} · In QA: ${counts.in_qa ?? 0} · Ready to UAT: ${counts.ready_uat ?? 0} · In UAT: ${counts.in_uat ?? 0}`,
+    },
+    {
+      id: 'done',
+      label: vi ? 'Xong' : 'Done',
+      count: counts.done ?? 0,
+      dot: 'bg-green-700',
+      text: 'text-green-700 dark:text-green-400',
+      hint: `Done & Ready to Launch: ${counts.done ?? 0}`,
+    },
+  ]
+
+  return (
+    <div className="space-y-2.5">
+      <StageBar counts={counts} className="h-2" />
+      <div className="grid grid-cols-4 gap-1.5">
+        {buckets.map((b) => (
+          <div key={b.id} title={b.hint} className="rounded-md bg-muted/60 px-2 py-1.5">
+            <div className="flex items-center gap-1">
+              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', b.dot)} />
+              <span className="truncate text-[10px] text-muted-foreground">{b.label}</span>
+            </div>
+            <div className="mt-0.5 flex items-baseline gap-1">
+              <span className={cn('font-mono text-lg font-bold leading-none', b.count === 0 ? 'text-muted-foreground/50' : b.text)}>
+                {b.count.toLocaleString(locale)}
+              </span>
+              <span className="font-mono text-[10px] text-muted-foreground">{pctOf(b.count, total)}%</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function ProjectCard({ project, pinned, onTogglePin, index, lang, stats, failed, selectedVersion, onSelectVersion }: { project: Project; pinned: boolean; onTogglePin: (key: string) => void; index: number; lang: Lang; stats: Stats | null; failed: boolean; selectedVersion: string; onSelectVersion: (key: string, version: string) => void }) {
@@ -200,7 +261,7 @@ function ProjectCard({ project, pinned, onTogglePin, index, lang, stats, failed,
               <option value="all">{lang === 'vi' ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
               {stats.versions.map((v) => (
                 <option key={v.name} value={v.name}>
-                  {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} active · {v.stages.done}/{v.total} done)
+                  {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} {lang === 'vi' ? 'đang làm' : 'active'} · {v.stages.done}/{v.total} {lang === 'vi' ? 'xong' : 'done'})
                 </option>
               ))}
             </select>
@@ -214,16 +275,16 @@ function ProjectCard({ project, pinned, onTogglePin, index, lang, stats, failed,
                 <span className="text-xs text-muted-foreground">{lang === 'vi' ? 'Hoàn thành (Done)' : 'Completed (Done)'}</span>
                 <span className="font-mono text-sm font-semibold">{pct}%</span>
               </div>
-              <StagePipeline counts={activeStats.stages} lang={lang} compact />
+              <CompactStageSummary counts={activeStats.stages} total={total} lang={lang} />
             </>
           ) : failed ? (
             <p className="text-xs text-muted-foreground">
               {lang === 'vi' ? 'Không tải được số liệu cho dự án này.' : 'Failed to load metrics for this project.'}
             </p>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <Skeleton className="h-2 w-full" />
-              <div className="grid grid-cols-3 gap-2">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-10" />)}</div>
+              <div className="grid grid-cols-4 gap-1.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-11" />)}</div>
             </div>
           )}
         </div>
@@ -416,7 +477,7 @@ export function HomeClient() {
           {filtered.length > limit && (
             <div className="flex justify-center">
               <Button variant="outline" onClick={() => setLimit((l) => l + PAGE)}>
-                {lang === 'vi' ? `More · Xem thêm (${filtered.length - limit})` : `More (${filtered.length - limit})`}
+                {lang === 'vi' ? `Xem thêm (${filtered.length - limit})` : `Show more (${filtered.length - limit})`}
               </Button>
             </div>
           )}
