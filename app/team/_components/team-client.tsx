@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, BarChart2, Clock, Crown, ExternalLink, LayoutGrid, MessageSquare, Search, Users } from 'lucide-react'
+import { AlertTriangle, BarChart2, ChevronDown, Clock, Crown, LayoutGrid, MessageSquare, PanelRightOpen, Search, Users } from 'lucide-react'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { RefreshButton } from '@/components/refresh-button'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { fetchJson } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { fmtVN, todayVN } from '@/lib/week'
@@ -123,7 +124,7 @@ function WorkloadBar({ m, vi }: { m: Member; vi: boolean }) {
   )
 }
 
-function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Date; today: string; baseUrl: string }) {
+function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boolean; now: Date; today: string; baseUrl: string; onOpenDetail: (key: string) => void }) {
   const notFound = !m.accountId
   const tz = tzOf(m.location)
   const actDays = activeDays(m.lastActive, now)
@@ -191,7 +192,7 @@ function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Dat
                           return (
                             <span className="flex shrink-0 items-center gap-1.5">
                               <span className="rounded bg-muted px-1.5 py-0.5 font-medium group-hover:bg-primary/10 group-hover:text-primary">{v.name}</span>
-                              {v.releaseDate && d !== null && <span className={cn('tabular-nums', tone)} title={v.releaseDate}>{fmtVN(v.releaseDate)} · {d < 0 ? (vi ? `trễ ${-d}d` : `${-d}d late`) : d === 0 ? (vi ? 'hôm nay' : 'today') : `${d}d`}</span>}
+                              {v.releaseDate && d !== null && <span className={cn('tabular-nums', tone)} title={v.releaseDate}>{fmtVN(v.releaseDate)} · {d < 0 ? (vi ? `trễ ${-d} ngày` : `${-d}d late`) : d === 0 ? (vi ? 'hôm nay' : 'today') : (vi ? `${d} ngày` : `${d}d`)}</span>}
                             </span>
                           )
                         })()}
@@ -210,9 +211,18 @@ function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Dat
               </div>
               <ul className="space-y-1.5">
                 {m.current.map((c) => (
-                  <li key={c.key} className="flex items-start gap-2 text-xs">
-                    <span className="shrink-0 pt-0.5">
+                  <li key={c.key} className="group/item flex items-start gap-1.5 text-xs">
+                    <span className="flex shrink-0 items-center gap-0.5 pt-0.5">
                       {baseUrl ? <IssueKeyLink baseUrl={baseUrl} issueKey={c.key} /> : <span className="font-mono font-semibold text-primary">{c.key}</span>}
+                      <button
+                        type="button"
+                        onClick={() => onOpenDetail(c.key)}
+                        title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
+                        aria-label={vi ? `Xem chi tiết ${c.key}` : `View details ${c.key}`}
+                        className="no-print rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover/item:opacity-100"
+                      >
+                        <PanelRightOpen className="h-3 w-3" />
+                      </button>
                     </span>
                     <span className="min-w-0 flex-1 truncate text-foreground/90" title={c.summary}>{c.summary}</span>
                     <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{c.status}</span>
@@ -227,8 +237,9 @@ function Card({ m, vi, now, today, baseUrl }: { m: Member; vi: boolean; now: Dat
   )
 }
 
-function WorkloadMatrix({ members, vi, baseUrl }: { members: Member[]; vi: boolean; baseUrl: string }) {
+function WorkloadMatrix({ members, vi, baseUrl, onOpenDetail }: { members: Member[]; vi: boolean; baseUrl: string; onOpenDetail: (key: string) => void }) {
   const [sortBy, setSortBy] = useState<'inProgress' | 'open' | 'overdue' | 'doneMonth'>('inProgress')
+  const [expandedEmail, setExpandedEmail] = useState<string | null>(null)
   const activeMembers = useMemo(() => members.filter((m) => !!m.accountId), [members])
   const sorted = useMemo(
     () => [...activeMembers].sort((a, b) => b[sortBy] - a[sortBy] || b.open - a.open || a.name.localeCompare(b.name)),
@@ -266,24 +277,24 @@ function WorkloadMatrix({ members, vi, baseUrl }: { members: Member[]; vi: boole
           <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
             <tr>
               <th className="px-4 py-2.5 font-medium">{vi ? 'Thành viên' : 'Member'}</th>
-              <th className="px-3 py-2.5 font-medium">
+              <th className="px-3 py-2.5 font-medium" aria-sort={sortBy === 'inProgress' ? 'descending' : 'none'}>
                 <button type="button" onClick={() => setSortBy('inProgress')} className={cn('hover:text-foreground', sortBy === 'inProgress' && 'font-bold text-primary')}>
-                  {vi ? 'Đang làm ↓' : 'In Progress ↓'}
+                  {vi ? 'Đang làm' : 'In Progress'}{sortBy === 'inProgress' ? ' ↓' : ''}
                 </button>
               </th>
-              <th className="px-3 py-2.5 font-medium">
+              <th className="px-3 py-2.5 font-medium" aria-sort={sortBy === 'open' ? 'descending' : 'none'}>
                 <button type="button" onClick={() => setSortBy('open')} className={cn('hover:text-foreground', sortBy === 'open' && 'font-bold text-primary')}>
-                  {vi ? 'Đang mở' : 'Open'}
+                  {vi ? 'Đang mở' : 'Open'}{sortBy === 'open' ? ' ↓' : ''}
                 </button>
               </th>
-              <th className="px-3 py-2.5 font-medium">
+              <th className="px-3 py-2.5 font-medium" aria-sort={sortBy === 'overdue' ? 'descending' : 'none'}>
                 <button type="button" onClick={() => setSortBy('overdue')} className={cn('hover:text-foreground', sortBy === 'overdue' && 'font-bold text-primary')}>
-                  {vi ? 'Quá hạn' : 'Overdue'}
+                  {vi ? 'Quá hạn' : 'Overdue'}{sortBy === 'overdue' ? ' ↓' : ''}
                 </button>
               </th>
-              <th className="px-3 py-2.5 font-medium">
+              <th className="px-3 py-2.5 font-medium" aria-sort={sortBy === 'doneMonth' ? 'descending' : 'none'}>
                 <button type="button" onClick={() => setSortBy('doneMonth')} className={cn('hover:text-foreground', sortBy === 'doneMonth' && 'font-bold text-primary')}>
-                  {vi ? 'Xong 30 ngày' : 'Done 30d'}
+                  {vi ? 'Xong 30 ngày' : 'Done 30d'}{sortBy === 'doneMonth' ? ' ↓' : ''}
                 </button>
               </th>
               <th className="w-56 px-3 py-2.5 font-medium">{vi ? 'Phân bổ tải' : 'Load Distribution'}</th>
@@ -295,61 +306,113 @@ function WorkloadMatrix({ members, vi, baseUrl }: { members: Member[]; vi: boole
               const barW = Math.round((m.open / maxOpen) * 100)
               const wipShare = m.open > 0 ? Math.round((m.inProgress / m.open) * 100) : 0
               const overloaded = m.inProgress >= 5 || m.overdue >= 3
+              const expanded = expandedEmail === m.email
+              const hasDetails = m.current.length > 0 || m.projects.length > 0
               return (
-                <tr key={m.email} className="border-b last:border-0 hover:bg-muted/30">
-                  <td className="px-4 py-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <Avatar m={m} size="sm" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 font-medium">
-                          <span className="truncate">{m.name}</span>
-                          {overloaded && (
-                            <span title={vi ? 'Tải cao' : 'High load'} className="text-amber-600 dark:text-amber-400">
-                              <AlertTriangle className="h-3.5 w-3.5" />
-                            </span>
-                          )}
+                <Fragment key={m.email}>
+                  <tr
+                    onClick={() => hasDetails && setExpandedEmail((cur) => (cur === m.email ? null : m.email))}
+                    className={cn('border-b last:border-0 hover:bg-muted/30', hasDetails && 'cursor-pointer', expanded && 'bg-muted/20')}
+                  >
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        {hasDetails ? (
+                          <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', !expanded && '-rotate-90')} />
+                        ) : (
+                          <span className="w-3.5 shrink-0" />
+                        )}
+                        <Avatar m={m} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-medium">
+                            <span className="truncate">{m.name}</span>
+                            {overloaded && (
+                              <span title={vi ? 'Tải cao' : 'High load'} className="text-amber-600 dark:text-amber-400">
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">{[m.title, m.location].filter(Boolean).join(' · ') || m.email}</div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">{[m.title, m.location].filter(Boolean).join(' · ') || m.email}</div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 font-mono font-semibold text-blue-600 dark:text-blue-400">{m.inProgress}</td>
-                  <td className="px-3 py-2.5 font-mono font-semibold">{m.open}</td>
-                  <td className={cn('px-3 py-2.5 font-mono font-semibold', m.overdue > 0 ? 'text-destructive' : 'text-muted-foreground')}>{m.overdue}</td>
-                  <td className="px-3 py-2.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400">{m.doneMonth}</td>
-                  <td className="px-3 py-2.5">
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                      <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${barW}%` }}>
-                        <div className={cn('h-full', overloaded ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${wipShare}%` }} />
-                        <div className="h-full flex-1 bg-slate-400/70" />
+                    </td>
+                    <td className="px-3 py-2.5 font-mono font-semibold text-blue-600 dark:text-blue-400">{m.inProgress}</td>
+                    <td className="px-3 py-2.5 font-mono font-semibold">{m.open}</td>
+                    <td className={cn('px-3 py-2.5 font-mono font-semibold', m.overdue > 0 ? 'text-destructive' : 'text-muted-foreground')}>{m.overdue}</td>
+                    <td className="px-3 py-2.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400">{m.doneMonth}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${barW}%` }}>
+                          <div className={cn('h-full', overloaded ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${wipShare}%` }} />
+                          <div className="h-full flex-1 bg-slate-400/70" />
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 text-xs">
-                    <div className="flex flex-wrap gap-1">
-                      {m.projects.slice(0, 3).map((p) => (
-                        <Link
-                          key={p.key}
-                          href={p.version ? `/report?mode=release&rel=${encodeURIComponent(`${p.key}::${p.version.name}`)}` : `/project/${encodeURIComponent(p.key)}`}
-                          className="rounded border bg-background px-1.5 py-0.5 font-mono text-[11px] hover:border-primary hover:text-primary"
-                        >
-                          {p.key}{p.version ? `:${p.version.name}` : ''}
-                        </Link>
-                      ))}
-                      {m.current[0] && baseUrl && (
-                        <a
-                          href={`${baseUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(m.current[0].key)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline"
-                          title={m.current[0].summary}
-                        >
-                          {m.current[0].key}<ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                    </td>
+                    <td className="px-3 py-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {m.projects.slice(0, 3).map((p) => (
+                          <Link
+                            key={p.key}
+                            href={p.version ? `/report?mode=release&rel=${encodeURIComponent(`${p.key}::${p.version.name}`)}` : `/project/${encodeURIComponent(p.key)}`}
+                            className="rounded border bg-background px-1.5 py-0.5 font-mono text-[11px] hover:border-primary hover:text-primary"
+                          >
+                            {p.key}{p.version ? `:${p.version.name}` : ''}
+                          </Link>
+                        ))}
+                        {m.current[0] && baseUrl && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(m.current[0].key)}
+                            className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] text-primary hover:underline"
+                            title={m.current[0].summary}
+                          >
+                            {m.current[0].key}<PanelRightOpen className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                  {expanded && (
+                    <tr className="border-b bg-muted/20">
+                      <td colSpan={7} className="px-10 py-3">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              {vi ? `Việc đang làm (${m.current.length})` : `Current work (${m.current.length})`}
+                            </div>
+                            {m.current.length === 0 ? (
+                              <p className="text-xs text-muted-foreground">{vi ? 'Không có issue đang mở.' : 'No open issues.'}</p>
+                            ) : (
+                              <ul className="space-y-1">
+                                {m.current.map((c) => (
+                                  <li key={c.key} className="flex items-center gap-2 text-xs">
+                                    {baseUrl ? <IssueKeyLink baseUrl={baseUrl} issueKey={c.key} /> : <span className="font-mono font-semibold text-primary">{c.key}</span>}
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenDetail(c.key)}
+                                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-primary"
+                                      aria-label={vi ? `Xem chi tiết ${c.key}` : `View details ${c.key}`}
+                                    >
+                                      <PanelRightOpen className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="min-w-0 flex-1 truncate text-foreground">{c.summary}</span>
+                                    <span className="shrink-0 rounded bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border">{c.status}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
+                              <a href={`https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(m.email)}`} target="_blank" rel="noreferrer">
+                                <MessageSquare className="mr-1.5 h-3.5 w-3.5" />Teams
+                              </a>
+                            </Button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               )
             })}
           </tbody>
@@ -366,7 +429,8 @@ export function TeamClient() {
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
-  const [view, setView] = useState<ViewMode>('cards')
+  const [view, setView] = useState<ViewMode>('workload')
+  const [detailKey, setDetailKey] = useState<string | null>(null)
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null)
   const [now, setNow] = useState(() => new Date())
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t) }, [])
@@ -391,7 +455,7 @@ export function TeamClient() {
 
   const members = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return (data?.members ?? []).filter((m) => !s || m.name.toLowerCase().includes(s) || m.email.includes(s) || m.title.toLowerCase().includes(s) || m.projects.some((p) => p.key.toLowerCase().includes(s)))
+    return (data?.members ?? []).filter((m) => !s || m.name.toLowerCase().includes(s) || m.email.toLowerCase().includes(s) || m.title.toLowerCase().includes(s) || m.projects.some((p) => p.key.toLowerCase().includes(s)))
   }, [data, q])
 
   const groups = useMemo(() => {
@@ -417,22 +481,22 @@ export function TeamClient() {
             <div className="inline-flex rounded-md border bg-muted/50 p-0.5">
               <button
                 type="button"
-                onClick={() => setView('cards')}
-                className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'cards' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />{vi ? 'Thẻ' : 'Cards'}
-              </button>
-              <button
-                type="button"
                 onClick={() => setView('workload')}
                 className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'workload' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
               >
                 <BarChart2 className="h-3.5 w-3.5" />{vi ? 'Tải công việc' : 'Workload'}
               </button>
+              <button
+                type="button"
+                onClick={() => setView('cards')}
+                className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'cards' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />{vi ? 'Thẻ' : 'Cards'}
+              </button>
             </div>
             <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={vi ? 'Tìm thành viên, chức danh, dự án...' : 'Search member, title, project...'} className="w-64 pl-8" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm thành viên' : 'Search team members'} placeholder={vi ? 'Tìm thành viên, chức danh, dự án...' : 'Search member, title, project...'} className="w-64 pl-8" />
             </div>
             {fetchedAt && (
               <span className="hidden text-xs text-muted-foreground sm:inline" title={fetchedAt.toLocaleString()}>
@@ -454,20 +518,21 @@ export function TeamClient() {
           <Button asChild size="sm"><Link href="/settings">{vi ? 'Mở Cài đặt' : 'Open Settings'}</Link></Button>
         </div>
       ) : view === 'workload' ? (
-        <WorkloadMatrix members={members} vi={vi} baseUrl={baseUrl} />
+        <WorkloadMatrix members={members} vi={vi} baseUrl={baseUrl} onOpenDetail={setDetailKey} />
       ) : (
         <div className="space-y-6">
           {groups.map((g) => (
             <section key={g.name} className="space-y-3">
               {groups.length > 1 && <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">{g.name || (vi ? 'Chưa rõ vị trí' : 'Unspecified')} <span className="font-normal">({g.items.length})</span></h2>}
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {g.items.map((m) => <Card key={m.email} m={m} vi={vi} now={now} today={today} baseUrl={baseUrl} />)}
+                {g.items.map((m) => <Card key={m.email} m={m} vi={vi} now={now} today={today} baseUrl={baseUrl} onOpenDetail={setDetailKey} />)}
               </div>
             </section>
           ))}
           {members.length === 0 && <p className="text-sm text-muted-foreground">{vi ? 'Không có kết quả.' : 'No results.'}</p>}
         </div>
       )}
+      <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
     </div>
   )
 }

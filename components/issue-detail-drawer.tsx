@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Calendar, ExternalLink, Loader2, MessageSquare, Reply, Send, SmilePlus, Tag, User, X } from 'lucide-react'
+import { ArrowLeft, Calendar, ExternalLink, Loader2, MessageSquare, Reply, Send, SmilePlus, Tag, User, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -67,6 +67,8 @@ export function IssueDetailDrawer({
   lang: Lang
 }) {
   const vi = lang === 'vi'
+  const [navStack, setNavStack] = useState<string[]>([])
+  const activeKey = navStack.length > 0 ? navStack[navStack.length - 1] : issueKey
   const [data, setData] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,23 +93,40 @@ export function IssueDetailDrawer({
     let alive = true
     queueMicrotask(() => {
       if (!alive) return
+      setNavStack([])
+    })
+    return () => { alive = false }
+  }, [issueKey])
+
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => {
+      if (!alive) return
       setReplyTo(null)
       setComment('')
       setMentions([])
-      if (!issueKey) { setData(null); setError(null); return }
-      load(issueKey)
+      setPickerCommentId(null)
+      if (!activeKey) { setData(null); setError(null); return }
+      load(activeKey)
     })
     return () => { alive = false }
-  }, [issueKey, load])
+  }, [activeKey, load])
 
   useEffect(() => {
-    if (!issueKey) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    if (!activeKey) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (pickerCommentId) {
+        setPickerCommentId(null)
+        return
+      }
+      onClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [issueKey, onClose])
+  }, [activeKey, pickerCommentId, onClose])
 
-  if (!issueKey) return null
+  if (!activeKey) return null
 
   const startReply = (c: Detail['comments'][number]) => {
     const excerpt = c.body.replace(/\s+/g, ' ').trim().slice(0, 140)
@@ -121,14 +140,14 @@ export function IssueDetailDrawer({
   }
 
   const toggleReaction = async (commentId: string, emoji: string) => {
-    if (!issueKey) return
+    if (!activeKey) return
     const key = `${commentId}:${emoji}`
     if (reactingKey === key) return
     setPickerCommentId(null)
     setReactingKey(key)
     try {
       const res = await fetchJson<{ reactions: ReactionMap }>(
-        `/api/jira/issue/${encodeURIComponent(issueKey)}/comment/${encodeURIComponent(commentId)}/reaction`,
+        `/api/jira/issue/${encodeURIComponent(activeKey)}/comment/${encodeURIComponent(commentId)}/reaction`,
         { method: 'POST', body: JSON.stringify({ emoji }) },
       )
       setData((cur) => (cur ? {
@@ -148,7 +167,7 @@ export function IssueDetailDrawer({
     if (!body) return
     setSending(true)
     try {
-      await fetchJson(`/api/jira/issue/${encodeURIComponent(issueKey)}/comment`, {
+      await fetchJson(`/api/jira/issue/${encodeURIComponent(activeKey)}/comment`, {
         method: 'POST',
         body: JSON.stringify({
           body,
@@ -159,13 +178,18 @@ export function IssueDetailDrawer({
       setComment('')
       setMentions([])
       setReplyTo(null)
-      toast.success(vi ? `Đã gửi comment vào ${issueKey}` : `Comment added to ${issueKey}`)
-      load(issueKey)
+      toast.success(vi ? `Đã gửi comment vào ${activeKey}` : `Comment added to ${activeKey}`)
+      load(activeKey)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err))
     } finally {
       setSending(false)
     }
+  }
+
+  const drillInto = (targetKey: string) => {
+    if (targetKey === activeKey) return
+    setNavStack((prev) => [...prev, targetKey])
   }
 
   return (
@@ -175,14 +199,25 @@ export function IssueDetailDrawer({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={issueKey}
+        aria-label={activeKey}
       >
         <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="font-mono text-sm font-bold text-primary">{issueKey}</span>
+            {navStack.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setNavStack((prev) => prev.slice(0, -1))}
+                className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={vi ? 'Quay lại issue trước' : 'Back to previous issue'}
+              >
+                <ArrowLeft className="h-3 w-3" />
+                {navStack.length === 1 ? issueKey : navStack[navStack.length - 2]}
+              </button>
+            )}
+            <span className="font-mono text-sm font-bold text-primary">{activeKey}</span>
             {data?.baseUrl && (
               <a
-                href={issueUrl(data.baseUrl, issueKey)}
+                href={issueUrl(data.baseUrl, activeKey)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs text-muted-foreground hover:border-primary hover:text-primary"
@@ -250,11 +285,11 @@ export function IssueDetailDrawer({
               </div>
 
               {data.parent && (
-                <div className="text-xs">
+                <div className="flex items-center gap-1.5 text-xs">
                   <span className="font-semibold text-muted-foreground">{vi ? 'Mục cha: ' : 'Parent: '}</span>
-                  <a href={issueUrl(data.baseUrl, data.parent.key)} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                  <button type="button" onClick={() => drillInto(data.parent!.key)} className="truncate text-left text-primary hover:underline">
                     [{data.parent.key}] {data.parent.summary}
-                  </a>
+                  </button>
                 </div>
               )}
 
@@ -280,10 +315,10 @@ export function IssueDetailDrawer({
                   <ul className="space-y-1.5">
                     {data.subtasks.map((st) => (
                       <li key={st.key} className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
-                        <a href={issueUrl(data.baseUrl, st.key)} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:text-primary hover:underline">
+                        <button type="button" onClick={() => drillInto(st.key)} className="min-w-0 flex-1 truncate text-left hover:text-primary hover:underline">
                           <span className="mr-1.5 font-mono font-semibold text-primary">{st.key}</span>
                           {st.summary}
-                        </a>
+                        </button>
                         <span className={cn('shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium', statusColor(st.status, st.statusCategory))}>
                           {st.status}
                         </span>
@@ -420,7 +455,7 @@ export function IssueDetailDrawer({
               onChange={setComment}
               onMentionAdded={(u) => setMentions((prev) => (prev.some((x) => x.accountId === u.accountId) ? prev : [...prev, u]))}
               disabled={sending}
-              project={issueKey.split('-')[0]}
+              project={activeKey.split('-')[0]}
               vi={vi}
               focusTrigger={focusTick}
               placeholder={
@@ -430,7 +465,7 @@ export function IssueDetailDrawer({
               }
               className="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
             />
-            <Button type="submit" size="sm" disabled={sending || !comment.trim()}>
+            <Button type="submit" size="sm" disabled={sending || !comment.trim()} title={vi ? 'Gửi bình luận' : 'Send comment'} aria-label={vi ? 'Gửi bình luận' : 'Send comment'}>
               {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
             </Button>
           </div>

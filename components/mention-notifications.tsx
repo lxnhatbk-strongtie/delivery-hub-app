@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bell, BellRing, ExternalLink, Loader2 } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowRight, Bell, BellRing, ExternalLink, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { useLanguage } from '@/components/language-provider'
@@ -58,7 +59,12 @@ export function MentionNotifications() {
     }
     queueMicrotask(syncSeen)
     window.addEventListener('storage', onStorage)
-    return () => { alive = false; window.removeEventListener('storage', onStorage) }
+    window.addEventListener('jira-mention-seen-updated', syncSeen)
+    return () => {
+      alive = false
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('jira-mention-seen-updated', syncSeen)
+    }
   }, [])
 
   useEffect(() => {
@@ -83,8 +89,15 @@ export function MentionNotifications() {
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open])
 
   const groups = useMemo(() => groupMentionsByIssue(mentions), [mentions])
@@ -100,6 +113,7 @@ export function MentionNotifications() {
       items.forEach((mention) => nextSeen.add(mentionSeenId(mention)))
       window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
       setSeen(nextSeen)
+      window.dispatchEvent(new CustomEvent('jira-mention-seen-updated'))
     } catch {
       setStorageError(true)
       setSeenReady(false)
@@ -139,7 +153,7 @@ export function MentionNotifications() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
+        <div role="dialog" aria-label={label} className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
           <div className="border-b px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-semibold">{vi ? 'Thông báo mention' : 'Mention notifications'}</div>
@@ -228,6 +242,16 @@ export function MentionNotifications() {
                 </a>
               )
             })}
+          </div>
+          <div className="border-t bg-muted/20 px-3 py-2 text-center">
+            <Link
+              href="/my-work"
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              {vi ? 'Mở hộp thư @Mentions đầy đủ' : 'Open full @Mentions Inbox'}
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         </div>
       )}

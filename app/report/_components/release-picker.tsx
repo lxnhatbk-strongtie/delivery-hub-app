@@ -57,7 +57,7 @@ function ProjectSelect({ value, projects, exclude, onChange, lang }: { value: st
       <PopoverContent className="w-80 p-0" align="start">
         <div className="relative border-b p-2">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={vi ? 'Tìm dự án...' : 'Search projects...'} className="pl-8" autoFocus />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} aria-label={vi ? 'Tìm dự án' : 'Search projects'} placeholder={vi ? 'Tìm dự án...' : 'Search projects...'} className="pl-8" autoFocus />
         </div>
         <div className="max-h-72 overflow-y-auto p-1">
           {list.length === 0 ? (
@@ -123,12 +123,12 @@ function ReleaseRow({ pair, projects, exclude, lang, onChange, onRemove }: {
           aria-label={vi ? 'Chọn Fix Version' : 'Select Fix Version'}
           className="h-full min-w-0 flex-1 bg-transparent focus:outline-none"
         >
-          {!pair.project && <option value="">{vi ? 'Chọn dự án trước' : 'Select a project first'}</option>}
-          {pair.project && loading && <option value="">{vi ? 'Đang tải version...' : 'Loading versions...'}</option>}
-          {pair.project && !loading && versions.length === 0 && <option value="">{vi ? 'Không có Fix Version' : 'No Fix Versions'}</option>}
-          {!loading && pair.version && !versions.some((v) => v.name === pair.version) && <option value={pair.version}>{pair.version} · {vi ? 'không có trong danh sách' : 'not in list'}</option>}
+          {!pair.project && <option value="" className="bg-card text-foreground">{vi ? 'Chọn dự án trước' : 'Select a project first'}</option>}
+          {pair.project && loading && <option value="" className="bg-card text-foreground">{vi ? 'Đang tải version...' : 'Loading versions...'}</option>}
+          {pair.project && !loading && versions.length === 0 && <option value="" className="bg-card text-foreground">{vi ? 'Không có Fix Version' : 'No Fix Versions'}</option>}
+          {!loading && pair.version && !versions.some((v) => v.name === pair.version) && <option value={pair.version} className="bg-card text-foreground">{pair.version} · {vi ? 'không có trong danh sách' : 'not in list'}</option>}
           {!loading && versions.map((v) => (
-            <option key={v.name} value={v.name}>
+            <option key={v.name} value={v.name} className="bg-card text-foreground">
               {v.name}{v.name === pv?.defaultVersion ? (vi ? ' ★ active nhiều nhất' : ' ★ most active') : ''} · {v.activeDevQa} {vi ? 'đang làm' : 'active'}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''}{v.released ? (vi ? ' · đã phát hành' : ' · released') : ''}
             </option>
           ))}

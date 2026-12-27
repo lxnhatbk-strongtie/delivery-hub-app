@@ -66,7 +66,7 @@ TEAM_MEMBERS=member1@company.com | Senior Engineer | HCMC;member2@company.com
 - Bạn vẫn có thể sửa trực tiếp trên trang **Cài đặt** rồi bấm **Lưu** và **Kiểm tra kết nối**. Khi đã lưu trên giao diện, giá trị trong `.local-settings.json` sẽ được ưu tiên hơn giá trị mặc định trong `.env.local`.
 - Mỗi khi chỉnh sửa `.env.local`, hãy khởi động lại ứng dụng (`npm run dev`) để nạp lại biến môi trường.
 
-Token Jira không nằm trong mã nguồn hoặc `localStorage`. Trong chế độ local, token được mã hóa và lưu tại `.local-settings.json`, cùng với khóa giải mã. Mã hóa này không bảo vệ token khỏi người có quyền đọc file: không chia sẻ file, chỉ dùng trên máy cá nhân được bảo vệ, và không đưa file vào Git. Mỗi thành viên tự cấu hình token và tài khoản của mình.
+Token Jira không nằm trong mã nguồn hoặc `localStorage`. Trong chế độ local, token được mã hóa AES-256-GCM và lưu tại `.local-settings.json`, còn khóa giải mã (`master.key`) được tách riêng trong thư mục dữ liệu cá nhân của hệ điều hành (`%LOCALAPPDATA%\delivery-hub\master.key` trên Windows). Không chia sẻ file cấu hình, chỉ dùng trên máy cá nhân được bảo vệ và không đưa lên Git. Mỗi thành viên tự cấu hình token và tài khoản của mình.
 
 Nếu không muốn lưu cấu hình ra đĩa, khởi động bằng:
 
@@ -79,7 +79,12 @@ Khi chạy cờ này, cấu hình sẽ chỉ tồn tại trong bộ nhớ của 
 
 ## Tính năng chính
 
-- Tổng quan trạng thái dự án và release
+- **Tổng quan (`/`)**: tự động hiển thị dải **@Mentions chưa đọc** ở đầu trang khi có thông báo mới (tự ẩn khi đã đọc hết), *Upcoming Releases*, và thẻ dự án tinh gọn kèm cảnh báo quá hạn
+- **Hộp thư `@Mentions` (`/my-work`)**: truy cập nhanh từ Dashboard, Chuông thông báo hoặc `Ctrl+K` — giao diện 2 cột (danh sách issue có mention bên trái, toàn bộ chuỗi bình luận ADF + phản hồi nhanh + thả cảm xúc bên phải), lọc *Tất cả / Chưa đọc / Issue đang mở*, đồng bộ tức thì với chuông trên header
+- **Báo cáo (`/report`)**: tự động thu gọn mục *UAT* / *Vướng mắc* khi bằng 0 và có nút **Copy tóm tắt (Markdown)** 1-click để gửi Teams/Email
+- **Phản hồi (`/feedback`)**: bảng 6 cột vừa màn hình laptop và nút **Đồng bộ tất cả** cho các dòng lệch trạng thái JIRA ↔ Smartsheet
+- **Đội ngũ (`/team`)**: mặc định chế độ **Workload Matrix** có thể bấm mở rộng từng thành viên để xem việc đang làm & mở nhanh drawer
+- **Command Palette (`Ctrl+K` / `Cmd+K`)**: tìm nhanh từ mọi trang để mở thẳng `IssueDetailDrawer` bằng mã ticket (vd `ET-123`), nhảy sang dự án, bộ lọc báo cáo đã lưu, hoặc tạo JIRA issue mới
 - Dashboard sắp xếp project trong các tab Đã ghim, Của tôi và Tất cả theo tỷ lệ Done giảm dần của Fix Version đang chọn. Những project không tải được số liệu nằm cuối danh sách; Upcoming releases không thay đổi thứ tự.
 - Báo cáo tiến độ theo trạng thái và fix version, gồm biểu đồ **Total Issues Created vs. Completed (cumulative)** đặt cạnh biểu đồ tròn **Phân bổ theo trạng thái** (`StatusPieChart`, bấm vào từng trạng thái để lọc bảng bên dưới)
 - Release Report giữ project và Fix Version đã chọn trong phiên của tab trình duyệt khi chuyển trang; đường dẫn có project/version cụ thể được ưu tiên.
@@ -106,6 +111,7 @@ Notification chỉ tìm comment được mention trong Jira; không phụ thuộ
 ```text
 app/
   page.tsx                         Trang tổng quan
+  my-work/                         Hộp thư @Mentions 2 cột (xem chuỗi bình luận & trả lời nhanh)
   project/[projectKey]/            Chi tiết dự án
   report/                          Báo cáo release (cumulative-chart, status-pie-chart, report-view)
   feedback/                        Phản hồi Smartsheet
@@ -115,21 +121,26 @@ app/
 
 components/
   app-frame.tsx                    Layout, header và điều hướng
+  command-palette.tsx              Tìm kiếm nhanh & mở ticket bằng phím tắt Ctrl+K
   mention-notifications.tsx        Chuông mention trong Jira (gộp theo issue, lọc chưa đọc, badge icon)
   issue-table/                     Bảng issue (index, editable-row, bulk-bar, parent-select, assignee-select, assignment-notifications, shared)
   layouts/                         Các layout dùng chung
   ui/                              Các UI primitives đang dùng (button, card, checkbox, input, label, popover, skeleton, sonner)
 
 lib/
-  jira.ts                          Cấu hình HTTP, map issue (kèm parent), listProjectAssignees
+  jira.ts                          Cấu hình HTTP (chặn SSRF/redirect), map issue, listProjectAssignees
+  request-guard.ts                 Kiểm tra Host (chống DNS rebinding), Origin/Sec-Fetch-Site và Content-Type (chống CSRF)
   mention-notifications.ts         Gộp mention theo issue và tạo SVG favicon badge
-  settings-store.ts                Lưu cài đặt local mã hóa
-  smartsheet.ts                    Helper Smartsheet
+  settings-store.ts                Lưu cài đặt local mã hóa (tách riêng master.key)
+  smartsheet.ts                    Helper Smartsheet (cache tách theo owner, giữ nguyên 64-bit sheet ID)
   report-query.ts                  Truy vấn dữ liệu báo cáo
+
+proxy.ts                           Next.js 16 Proxy bảo vệ `/api/*` trước CSRF & DNS rebinding
 
 scripts/
   start-local.cjs                  Khởi động Next.js tại 127.0.0.1:3000
   test-local-store.ts              Kiểm tra lưu trữ local và logic gộp thông báo mention
+  test-security.ts                 Kiểm tra bảo mật: chống lộ token, CSRF/DNS rebinding, SSRF, JQL/path traversal, XSS
   test-report-status-update.ts     Kiểm tra cập nhật trạng thái issue trong báo cáo
 
 public/
@@ -140,10 +151,11 @@ public/
 
 ## Kiểm tra và lint
 
-Kiểm tra lưu trữ local và logic thông báo không dùng đĩa:
+Kiểm tra lưu trữ local, bảo mật (chống lộ API token, vượt quyền, CSRF/SSRF/XSS) và logic báo cáo:
 
 ```powershell
 npm run test:local
+npm run test:security
 npx tsx scripts/test-report-status-update.ts
 ```
 
@@ -177,10 +189,10 @@ Trong phát triển, không hard-code Jira API token vào mã nguồn và không
 ## Bảo mật và chạy local
 
 - Server chỉ lắng nghe `127.0.0.1:3000`.
-- Không có đăng nhập app riêng trong chế độ local.
-- Không mở cổng ra Internet hoặc truy cập từ máy khác.
-- Token và secret chỉ lưu trên máy đang chạy app.
-- Khóa giải mã nằm cùng file với token đã mã hóa; bảo vệ file như mật khẩu.
+- `proxy.ts` chặn mọi request có `Host` ngoài loopback (chống DNS rebinding), chặn request cross-origin (`Origin`/`Sec-Fetch-Site`), yêu cầu `Content-Type: application/json` cho `POST`/`PUT`/`PATCH` trên `/api/*` (chống CSRF), và gắn `Cache-Control: no-store`.
+- `next.config.js` bổ sung security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `CSP frame-ancestors 'none'`).
+- `jiraFetch` & `smartsheetFetch` chỉ gọi tới đúng domain HTTPS được phép với `redirect: 'error'` để ngăn rò rỉ `Authorization` header qua redirect hoặc URL giả mạo; `POST /api/settings/test` không bao giờ gửi token đã lưu sang JIRA host khác.
+- Token được mã hóa AES-256-GCM trong `.local-settings.json`, khóa giải mã `master.key` lưu tách riêng tại `%LOCALAPPDATA%\delivery-hub\master.key`.
 - Đừng commit `.local-settings.json`, `.env`, `.env.*`, `node_modules/` hoặc `.next/`.
 - Không gửi token hoặc nội dung Jira nhạy cảm vào log, issue hoặc chat.
 

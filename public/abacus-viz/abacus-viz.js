@@ -69,7 +69,9 @@
   }
 
   // ---------- helpers ----------
-  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = String(text); return e; };
+  const elHtml = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
   const uniq = (rows, k) => [...new Set(rows.map((r) => r[k]))];
   const sum = (a) => a.reduce((s, v) => s + v, 0);
   function countUp(node, format, target, ms = 900) {
@@ -149,7 +151,7 @@
     const asofText = (iso) => {
       const d = iso ? new Date(iso) : null;
       const when = d && !isNaN(d) ? d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'now';
-      return `<span class="dot"></span>Data as of ${when}`;
+      return `<span class="dot"></span>Data as of ${escHtml(when)}`;
     };
     // a filter's tab bar, into any container (the dashboard's filter row or a story's `[data-filter]` slot)
     const filterTabs = (fl) => {
@@ -193,7 +195,7 @@
       left.appendChild(el('h1', 'av-title', manifest.title));
       if (manifest.subtitle) left.appendChild(el('p', 'av-subtitle', manifest.subtitle));
       const meta = el('div', 'av-meta');
-      meta.appendChild(el('div', 'av-asof', asofText(manifest.data_as_of)));
+      meta.appendChild(elHtml('div', 'av-asof', asofText(manifest.data_as_of)));
       if (!embedded) {
         const tb = el('div', 'av-toolbar');
         const themeBtn = el('button', 'av-btn', '◐ Theme');
@@ -244,7 +246,7 @@
         const head = el('button', 'av-section-head');
         head.appendChild(el('h2', 'av-section-title', s.title));
         if (s.subtitle) head.appendChild(el('p', 'av-section-sub', s.subtitle));
-        head.appendChild(el('span', 'av-section-chev', ICONS.chevron));
+        head.appendChild(elHtml('span', 'av-section-chev', ICONS.chevron));
         head.onclick = () => (sec.getAttribute('aria-expanded') === 'true' ? sec.setAttribute('aria-expanded', 'false') : openSection(key));
         sec.appendChild(head);
         const grid = el('div', 'av-grid');
@@ -253,7 +255,7 @@
         body.appendChild(sec);
       });
 
-      const src = el('div', 'av-sources', (manifest.sources || []).map((s) => `<span>${s.label}</span>`).join(''));
+      const src = elHtml('div', 'av-sources', (manifest.sources || []).map((s) => `<span>${escHtml(s.label)}</span>`).join(''));
       body.appendChild(src);
     }
 
@@ -323,7 +325,7 @@
         const r = rows[0]; if (!r) return;
         node.innerHTML = '';
         node.style.setProperty('--kpi-accent', css('--' + (t.accent || 'ink')));
-        if (t.icon && ICONS[t.icon]) { const ic = el('span', 'av-kpi-icon', ICONS[t.icon]); const col = css('--' + (t.accent && t.accent !== 'ink' ? t.accent : 'accent')); ic.style.color = col; ic.style.background = col + '1f'; node.appendChild(ic); }
+        if (t.icon && ICONS[t.icon]) { const ic = elHtml('span', 'av-kpi-icon', ICONS[t.icon]); const col = css('--' + (t.accent && t.accent !== 'ink' ? t.accent : 'accent')); ic.style.color = col; ic.style.background = col + '1f'; node.appendChild(ic); }
         node.appendChild(el('p', 'av-kpi-label', r.label));
         const row = el('div', 'av-kpi-row');
         const val = el('div', 'av-kpi-value', f(r.format, r.value));
@@ -332,7 +334,7 @@
         node.appendChild(row);
         const delta = typeof r.delta === 'number' ? r.delta : 0;
         const good = r.good_when === 'down' ? delta < 0 : delta >= 0;
-        if (typeof r.delta === 'number') node.appendChild(el('span', 'av-delta ' + (good ? 'up' : 'down'), `${delta >= 0 ? '▲' : '▼'} ${(Math.abs(delta) * 100).toFixed(1)}${r.format === 'percent' ? ' pts' : '%'} <small>${r.delta_label || ''}</small>`));
+        if (typeof r.delta === 'number') node.appendChild(elHtml('span', 'av-delta ' + (good ? 'up' : 'down'), `${delta >= 0 ? '▲' : '▼'} ${(Math.abs(delta) * 100).toFixed(1)}${r.format === 'percent' ? ' pts' : '%'} <small>${escHtml(r.delta_label || '')}</small>`));
         countUp(val, r.format, r.value);
         if (!Array.isArray(r.spark) || r.spark.length < 2) { sp.remove(); return; }
         const c = echarts.init(sp, 'abacus'); charts.push(c);
@@ -400,7 +402,7 @@
         const c = chartIn(node);
         c.setOption({
           grid: { left: 8, right: 8, top: 8, bottom: 56, containLabel: true },
-          tooltip: { formatter: (p) => `${t.y_label || t.y}: ${fmt.month(ys[p.value[1]])} · ${t.x_label || t.x}: ${xs[p.value[0]]}<br><b>${uf(t, p.value[2])}</b>` },
+          tooltip: { formatter: (p) => `${escHtml(t.y_label || t.y)}: ${escHtml(fmt.month(ys[p.value[1]]))} · ${escHtml(t.x_label || t.x)}: ${escHtml(xs[p.value[0]])}<br><b>${escHtml(uf(t, p.value[2]))}</b>` },
           xAxis: { type: 'category', data: xs, name: t.x_label, nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: css('--muted'), fontSize: 11.5 }, axisLabel: { color: css('--muted') } },
           yAxis: { type: 'category', data: ys, inverse: true, axisLabel: { formatter: fmt.month, color: css('--ink-2') } },
           visualMap: { min: lo, max: hi, show: true, orient: 'horizontal', right: 0, bottom: 0, itemWidth: 8, itemHeight: 90, text: [uf(t, hi), uf(t, lo)], textStyle: { color: css('--muted'), fontSize: 10.5 }, inRange: { color: [css('--bg'), css('--accent') + '99', css('--accent')] } },
@@ -431,7 +433,7 @@
           const W = c.getWidth() * FUNNEL, colX = Math.round(W) + GAP, wrap = { width: Math.max(80, c.getWidth() - colX - 8), overflow: 'break' };
           c.setOption({
             tooltip: { trigger: 'item', position: (pt, p, dom, rect, size) => [Math.max(0, pt[0] - size.contentSize[0] - 12), Math.max(0, pt[1] - size.contentSize[1] / 2)],
-              formatter: (p) => { const i = p.dataIndex; return `${p.name}<br><b>${fmt.integer(vals[i])}</b>` + (i ? ` · ${share(i)}` : '') + (i > 1 ? `<br>${pct(vals[i], vals[i - 1])} of ${rows[i - 1][t.category]}` : ''); } },
+              formatter: (p) => { const i = p.dataIndex; return `${escHtml(p.name)}<br><b>${escHtml(fmt.integer(vals[i]))}</b>` + (i ? ` · ${escHtml(share(i))}` : '') + (i > 1 ? `<br>${escHtml(pct(vals[i], vals[i - 1]))} of ${escHtml(rows[i - 1][t.category])}` : ''); } },
             series: [{ type: 'funnel', left: 0, width: FUNNEL * 100 + '%', top: 6, bottom: 6, sort: 'descending', funnelAlign: 'left', gap: 4, min: 0, max: gmax, minSize: MIN * 100 + '%', maxSize: '100%',
               itemStyle: { borderColor: css('--card'), borderWidth: 2, borderRadius: 4 },
               label: { position: 'right', color: css('--ink'), fontSize: 12,
@@ -457,7 +459,7 @@
         const max = Math.max(...rows.map((r) => r[t.columns.find((c) => c.bar)?.field] || 0));
         const tbl = el('table', 'av-table');
         const arrow = (c) => (sort && sort.field === c.field ? (sort.dir === 'desc' ? ' ↓' : ' ↑') : '');
-        tbl.innerHTML = `<thead><tr>${t.columns.map((c) => `<th class="${c.format && c.format !== 'status' ? 'num' : ''}" data-field="${c.field}">${c.label}${arrow(c)}</th>`).join('')}</tr></thead>`;
+        tbl.innerHTML = `<thead><tr>${t.columns.map((c) => `<th class="${c.format && c.format !== 'status' ? 'num' : ''}" data-field="${escHtml(c.field)}">${escHtml(c.label)}${arrow(c)}</th>`).join('')}</tr></thead>`;
         tbl.querySelectorAll('th').forEach((th) => (th.onclick = () => {
           const field = th.dataset.field;
           state.sorts[t.id] = { field, dir: sort && sort.field === field && sort.dir === 'desc' ? 'asc' : 'desc' };
@@ -468,11 +470,11 @@
           const tr = el('tr');
           tr.innerHTML = t.columns.map((c) => {
             const v = r[c.field];
-            if (c.format === 'swatch') return `<td><span class="av-swatch" style="background:${colorFor(v)}"></span>${v}</td>`;
-            if (c.format === 'status') return `<td><span class="av-status ${statusClass(v, c.status_map)}">${c.status_map?.[v]?.label ?? statusLabel(v)}</span></td>`;
-            if (c.format === 'percent_delta') return `<td class="num ${v >= 0 ? 'av-pos' : 'av-neg'}">${fmt.percent_delta(v)}</td>`;
-            if (c.bar) return `<td class="num"><span class="av-bar" style="width:${Math.round((v / max) * 70)}px"></span>${f(c.format, v)}</td>`;
-            return `<td class="${c.format ? 'num' : ''}">${c.format ? f(c.format, v) : v}</td>`;
+            if (c.format === 'swatch') return `<td><span class="av-swatch" style="background:${escHtml(colorFor(v))}"></span>${escHtml(v)}</td>`;
+            if (c.format === 'status') return `<td><span class="av-status ${escHtml(statusClass(v, c.status_map))}">${escHtml(c.status_map?.[v]?.label ?? statusLabel(v))}</span></td>`;
+            if (c.format === 'percent_delta') return `<td class="num ${v >= 0 ? 'av-pos' : 'av-neg'}">${escHtml(fmt.percent_delta(v))}</td>`;
+            if (c.bar) return `<td class="num"><span class="av-bar" style="width:${Math.round((v / max) * 70)}px"></span>${escHtml(f(c.format, v))}</td>`;
+            return `<td class="${c.format ? 'num' : ''}">${escHtml(c.format ? f(c.format, v) : v)}</td>`;
           }).join('');
           tb.appendChild(tr);
         });
@@ -493,7 +495,7 @@
         const vfmt = (v) => (v >= 0 ? '+' : '−') + (t.format === 'currency_compact' ? '$' + compact(Math.abs(v)) : f(t.format, Math.abs(v)));
         c.setOption({
           grid: { left: 8, right: 8, top: 6, bottom: 6, containLabel: true },
-          tooltip: { trigger: 'item', formatter: (p) => `<b>${p.name}</b><br>${vfmt(p.value)} · ${rows[p.dataIndex][t.color]}` },
+          tooltip: { trigger: 'item', formatter: (p) => `<b>${escHtml(p.name)}</b><br>${escHtml(vfmt(p.value))} · ${escHtml(rows[p.dataIndex][t.color])}` },
           xAxis: { type: 'value', min: -ext, max: ext, axisLabel: { show: false }, splitLine: { show: false } },
           yAxis: { type: 'category', data: cats, inverse: true, axisLabel: { color: css('--ink'), fontSize: 12.5, margin: 10 }, axisLine: { show: true, lineStyle: { color: css('--ink'), width: 1 } } },
           series: [
@@ -533,7 +535,7 @@
         const ticks = t.ticks || [];
         c.setOption({
           grid: { left: pad.l, right: pad.r, top: pad.t, bottom: pad.b },
-          tooltip: { trigger: 'item', formatter: (p) => { const d = p.data.d; return `<b>${d[t.category]}</b><br>${f(t.format, d[t.value])} · ${d[t.color]}${t.sub ? ' · ' + d[t.sub] : ''}`; } },
+          tooltip: { trigger: 'item', formatter: (p) => { const d = p.data.d; return `<b>${escHtml(d[t.category])}</b><br>${escHtml(f(t.format, d[t.value]))} · ${escHtml(d[t.color])}${t.sub ? ' · ' + escHtml(d[t.sub]) : ''}`; } },
           xAxis: { type: 'value', min: 0, max: W, show: false }, yAxis: { type: 'value', min: 0, max: H, inverse: true, show: false },
           graphic: [
             { type: 'line', shape: { x1: pad.l, y1: H - pad.b + 8, x2: W - pad.r, y2: H - pad.b + 8 }, style: { stroke: css('--line'), lineWidth: 1 }, silent: true },
@@ -557,7 +559,7 @@
         const big = [...rows].sort((a, b) => b[t.size] - a[t.size]).slice(0, t.label_top || 6).map((r) => r[t.category]);
         c.setOption({
           grid: { left: 8, right: 90, top: 30, bottom: 8, containLabel: true },
-          tooltip: { trigger: 'item', formatter: (p) => { const d = rows[p.dataIndex]; return `<b>${d[t.category]}</b><br>${t.x_label}: ${f(t.x_format, d[t.x])}<br>${t.y_label}: ${f(t.y_format, d[t.y])}<br>${t.size_label}: ${f(t.size_format, d[t.size])}`; } },
+          tooltip: { trigger: 'item', formatter: (p) => { const d = rows[p.dataIndex]; return `<b>${escHtml(d[t.category])}</b><br>${escHtml(t.x_label)}: ${escHtml(f(t.x_format, d[t.x]))}<br>${escHtml(t.y_label)}: ${escHtml(f(t.y_format, d[t.y]))}<br>${escHtml(t.size_label)}: ${escHtml(f(t.size_format, d[t.size]))}`; } },
           xAxis: { type: 'value', name: t.x_label, nameLocation: 'middle', nameGap: 26, nameTextStyle: { color: css('--muted'), fontSize: 11.5 }, axisLabel: { hideOverlap: true, formatter: (v) => (t.x_format === 'percent_delta' ? (v > 0 ? '+' : '') + Math.round(v * 100) + '%' : f(t.x_format, v)) }, splitLine: { show: false } },
           yAxis: { type: 'value', name: t.y_label + ' ↑', nameLocation: 'end', nameGap: 10, nameTextStyle: { color: css('--muted'), fontSize: 11.5, align: 'left' }, axisLabel: { formatter: (v) => f(t.y_format, v) }, splitLine: { show: false } },
           series: [{ type: 'scatter', data: rows.map((r) => ({ value: [r[t.x], r[t.y]], itemStyle: { color: colorFor(r[t.color]) + 'b3', borderColor: colorFor(r[t.color]), borderWidth: 1 } })),
@@ -583,11 +585,11 @@
           const gr = rows.filter((r) => r[t.group] === g).sort((a, b) => order.indexOf(a[t.color]) - order.indexOf(b[t.color]));
           const col = el('div', 'av-dots-col');
           const counts = order.map((o) => gr.filter((r) => r[t.color] === o).length);
-          col.appendChild(el('div', 'av-dots-head', `<span class="av-sm-name">${g}</span><span class="av-sm-val">${gr.length}</span>`));
+          col.appendChild(elHtml('div', 'av-dots-head', `<span class="av-sm-name">${escHtml(g)}</span><span class="av-sm-val">${escHtml(gr.length)}</span>`));
           const field = el('div', 'av-dots-field');
           gr.forEach((r) => { const d = el('span', 'av-dot'); d.style.background = colorFor(r[t.color]); d.style.animationDelay = Math.min(k++ * 2, 900) + 'ms'; d.title = `${r[t.category]} · ${r[t.color]}`; field.appendChild(d); });
           col.appendChild(field);
-          col.appendChild(el('div', 'av-dots-foot', order.map((o, i) => `<span><i class="av-swatch" style="background:${colorFor(o)}"></i>${o} <b>${Math.round((counts[i] / gr.length) * 100)}%</b></span>`).join('')));
+          col.appendChild(elHtml('div', 'av-dots-foot', order.map((o, i) => `<span><i class="av-swatch" style="background:${escHtml(colorFor(o))}"></i>${escHtml(o)} <b>${Math.round((counts[i] / gr.length) * 100)}%</b></span>`).join('')));
           wrap.appendChild(col);
         });
       },
@@ -603,7 +605,7 @@
         const gut = Math.min(150, Math.round(c.getDom().clientWidth * 0.36));
         c.setOption({
           grid: { left: gut, right: gut, top: 28, bottom: 8, containLabel: false, outerBoundsMode: 'none' },
-          tooltip: { trigger: 'item', formatter: (p) => `<b>${p.seriesName}</b><br>${periods[0]} ${vf(val(p.seriesName, periods[0]))} → ${periods[1]} ${vf(val(p.seriesName, periods[1]))}` },
+          tooltip: { trigger: 'item', formatter: (p) => `<b>${escHtml(p.seriesName)}</b><br>${escHtml(periods[0])} ${escHtml(vf(val(p.seriesName, periods[0])))} → ${escHtml(periods[1])} ${escHtml(vf(val(p.seriesName, periods[1])))}` },
           xAxis: { type: 'category', data: periods, boundaryGap: false, position: 'top', axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: css('--ink'), fontWeight: 600, fontSize: 12.5, margin: 12 } },
           yAxis: { type: 'value', show: false, min: (v) => v.min * 0.8, max: (v) => v.max * 1.08 },
           series: cats.map((cat, i) => {
@@ -629,11 +631,11 @@
         const wrap = el('div', 'av-donut'); node.appendChild(wrap);
         const c = chartIn(wrap);
         const legend = el('div', 'av-legend');
-        rows.forEach((r, i) => legend.appendChild(el('div', 'av-legend-row', `<span class="av-swatch" style="background:${colorFor(r[t.category], i)}"></span><span class="av-legend-name" title="${r[t.category]}">${r[t.category]}</span><span class="av-legend-val">${uf(t, +r[t.value])}</span><span class="av-legend-share">${Math.round((r[t.value] / total) * 100)}%</span>`)));
+        rows.forEach((r, i) => legend.appendChild(elHtml('div', 'av-legend-row', `<span class="av-swatch" style="background:${escHtml(colorFor(r[t.category], i))}"></span><span class="av-legend-name" title="${escHtml(r[t.category])}">${escHtml(r[t.category])}</span><span class="av-legend-val">${escHtml(uf(t, +r[t.value]))}</span><span class="av-legend-share">${Math.round((r[t.value] / total) * 100)}%</span>`)));
         wrap.appendChild(legend);
         const center = t.center === false ? '' : (t.center || uf(t, total));
         c.setOption({
-          tooltip: { trigger: 'item', formatter: (p) => `<b>${p.name}</b><br>${uf(t, p.value)} · ${Math.round((p.value / total) * 100)}%` },
+          tooltip: { trigger: 'item', formatter: (p) => `<b>${escHtml(p.name)}</b><br>${escHtml(uf(t, p.value))} · ${Math.round((p.value / total) * 100)}%` },
           series: [{ type: 'pie', radius: ['64%', '88%'], center: ['50%', '50%'], padAngle: 2, itemStyle: { borderRadius: 4, borderColor: css('--card'), borderWidth: 2 }, label: { show: false }, emphasis: { scale: true, scaleSize: 4 },
             data: rows.map((r, i) => ({ name: r[t.category], value: +r[t.value], itemStyle: { color: colorFor(r[t.category], i) } })) }],
           graphic: center ? [{ type: 'text', left: 'center', top: 'middle', silent: true, style: { text: t.center_label ? `{v|${center}}\n{l|${t.center_label}}` : `{v|${center}}`, textAlign: 'center', fontFamily: font(), rich: { v: { fill: css('--ink'), fontSize: 22, fontWeight: 600, lineHeight: 26 }, l: { fill: css('--muted'), fontSize: 11.5, lineHeight: 16 } } } }] : [],
@@ -680,7 +682,7 @@
           if (t.target != null) { const tv = typeof t.target === 'string' ? +r[t.target] : +t.target; const mark = el('span', 'av-progress-mark'); mark.style.left = Math.min(100, (tv / m) * 100) + '%'; track.appendChild(mark); }
           row.appendChild(track);
           const showMax = typeof t.max === 'string' || (t.max != null && t.format !== 'percent');
-          row.appendChild(el('span', 'av-progress-val', uf(t, +r[t.value]) + (showMax ? `<small>/ ${uf(t, m)}</small>` : '')));
+          row.appendChild(elHtml('span', 'av-progress-val', escHtml(uf(t, +r[t.value])) + (showMax ? `<small>/ ${escHtml(uf(t, m))}</small>` : '')));
           wrap.appendChild(row);
           fills.push([fill, pct]);
         });
@@ -697,7 +699,7 @@
         rows.forEach((r, i) => {
           const done = /done|complete|passed|closed|won|shipped/.test(status(r)) || (cur >= 0 && i < cur);
           const step = el('div', 'av-step' + (done ? ' done' : i === cur ? ' current' : ''));
-          step.appendChild(el('div', 'av-step-dot', done ? ICONS.tick : String(i + 1)));
+          step.appendChild(done ? elHtml('div', 'av-step-dot', ICONS.tick) : el('div', 'av-step-dot', String(i + 1)));
           step.appendChild(el('div', 'av-step-name', r[t.category])).title = r[t.category];
           if (t.value && r[t.value] != null) step.appendChild(el('div', 'av-step-val', uf(t, +r[t.value])));
           if (t.sub && r[t.sub] != null) step.appendChild(el('div', 'av-step-sub', r[t.sub]));
@@ -718,7 +720,7 @@
           const first = fr[0][t.value], last = fr[fr.length - 1][t.value];
           const box = el('div', 'av-sm');
           const h = el('div', 'av-sm-head');
-          h.append(el('span', 'av-sm-name', fc), el('span', 'av-sm-val', `${uf(t, last)} <small class="${last >= first ? 'av-pos' : 'av-neg'}" style="font-family:var(--font-body);font-size:12px;font-weight:600">${fmt.percent_delta(last / first - 1)}</small>`));
+          h.append(el('span', 'av-sm-name', fc), elHtml('span', 'av-sm-val', `${escHtml(uf(t, last))} <small class="${last >= first ? 'av-pos' : 'av-neg'}" style="font-family:var(--font-body);font-size:12px;font-weight:600">${escHtml(fmt.percent_delta(last / first - 1))}</small>`));
           box.appendChild(h);
           wrap.appendChild(box);
           const c = chartIn(box, 'sm');
@@ -794,13 +796,14 @@
     function renderIn(node) { placed().forEach((id) => { if (node === root || node.contains(state.tiles[id].node)) renderTile(id, true); }); }
     function resizeAll() { charts.forEach((c) => c.resize()); }
 
-    // postMessage bridge: host can push fresh rows for a tile ({type:'av:data', tile_id, rows})
+    // postMessage bridge: same-origin only, disabled in embedded mode
     const onMessage = (e) => {
+      if (embedded || e.origin !== window.location.origin) return;
       const msg = e.data || {};
       if (msg.type === 'av:data' && state.tiles[msg.tile_id]) { data[state.tiles[msg.tile_id].spec.data] = msg.rows; if (!lazy || state.rendered.has(msg.tile_id)) renderTile(msg.tile_id, true); }
       if (msg.type === 'av:asof' && msg.data_as_of) setAsOf(msg.data_as_of);
     };
-    window.addEventListener('message', onMessage);
+    if (!embedded) window.addEventListener('message', onMessage);
     function dispose() { window.removeEventListener('message', onMessage); if (themeWatch) themeWatch.disconnect(); if (drawer) { drawer.remove(); drawer = null; } charts.forEach((c) => c.dispose()); charts.length = 0; if (!slots) root.innerHTML = ''; }
 
     return { rerender, setData, setAsOf, renderIn, resizeAll, dispose, state };

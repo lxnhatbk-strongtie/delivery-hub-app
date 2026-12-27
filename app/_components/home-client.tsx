@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { Bell, CalendarClock, ChevronRight, FolderKanban, Search, Star, Tag, User } from 'lucide-react'
+import { AlertTriangle, ArrowRight, AtSign, Bell, CalendarClock, CheckCheck, ChevronRight, FolderKanban, Search, Star, Tag, User } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Input } from '@/components/ui/input'
@@ -12,7 +12,16 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage, Lang } from '@/components/language-provider'
 import { StageBar } from '@/components/stage-pipeline'
+import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
+import { TypeIcon } from '@/components/issue-badges'
 import { fetchJson, savePinned, Project, Settings } from '@/lib/api-client'
+import {
+  groupMentionsByIssue,
+  isMentionGroupUnread,
+  mentionSeenId,
+  type Mention,
+  type MentionGroup,
+} from '@/lib/mention-notifications'
 import { pctOf, StageCounts } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN, todayVN } from '@/lib/week'
@@ -43,6 +52,118 @@ const SCOPES: { id: Scope; label: Record<Lang, string>; icon: typeof Star }[] = 
   { id: 'all', label: { vi: 'Tất cả', en: 'All' }, icon: FolderKanban },
 ]
 const PAGE = 6
+const MENTION_SEEN_KEY = 'jira-mention-seen'
+const MENTION_SEEN_EVENT = 'jira-mention-seen-updated'
+
+function readMentionSeen(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(MENTION_SEEN_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) return new Set(parsed)
+  } catch {
+    // ignore
+  }
+  return new Set()
+}
+
+function UnreadMentionsStrip({ lang, onOpenIssue }: { lang: Lang; onOpenIssue: (key: string) => void }) {
+  const vi = lang === 'vi'
+  const [mentions, setMentions] = useState<Mention[]>([])
+  const [seen, setSeen] = useState<Set<string>>(new Set())
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    const syncSeen = () => { if (alive) { setSeen(readMentionSeen()); setReady(true) } }
+    queueMicrotask(syncSeen)
+    fetchJson<{ mentions: Mention[] }>('/api/jira/mentions')
+      .then((res) => { if (alive) setMentions(res?.mentions ?? []) })
+      .catch(() => {})
+    const onStorage = (e: StorageEvent) => { if (e.key === MENTION_SEEN_KEY || e.key === null) syncSeen() }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener(MENTION_SEEN_EVENT, syncSeen)
+    return () => {
+      alive = false
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(MENTION_SEEN_EVENT, syncSeen)
+    }
+  }, [])
+
+  const unreadGroups = useMemo(() => {
+    if (!ready) return [] as MentionGroup[]
+    return groupMentionsByIssue(mentions).filter((g) => isMentionGroupUnread(g, seen))
+  }, [mentions, seen, ready])
+
+  if (unreadGroups.length === 0) return null
+
+  const markRead = (items: Mention[]) => {
+    try {
+      const next = readMentionSeen()
+      items.forEach((m) => next.add(mentionSeenId(m)))
+      window.localStorage.setItem(MENTION_SEEN_KEY, JSON.stringify(Array.from(next)))
+      setSeen(next)
+      window.dispatchEvent(new CustomEvent(MENTION_SEEN_EVENT))
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-primary/25 bg-card p-4 shadow-sm">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <AtSign className="h-3.5 w-3.5" />
+          </span>
+          {vi ? `Cần chú ý · ${unreadGroups.length} @Mentions chưa đọc` : `Needs attention · ${unreadGroups.length} unread @Mentions`}
+        </h2>
+        <div className="flex items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() => markRead(mentions)}
+            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
+          >
+            <CheckCheck className="h-3.5 w-3.5" />
+            {vi ? 'Đánh dấu đã đọc' : 'Mark all read'}
+          </button>
+          <Link href="/my-work" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+            {vi ? 'Mở hộp thư' : 'Open Inbox'} <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      </div>
+      <ul className="divide-y">
+        {unreadGroups.slice(0, 4).map((group) => {
+          const m = group.latest
+          return (
+            <li key={group.key}>
+              <button
+                type="button"
+                onClick={() => {
+                  markRead(group.mentions)
+                  onOpenIssue(m.key)
+                }}
+                className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-accent"
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                <span className="shrink-0"><TypeIcon type={m.issueType} /></span>
+                <span className="shrink-0 font-mono font-semibold text-primary">{m.key}</span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  <span className="font-medium text-foreground">{m.author}:</span> {m.text || m.summary}
+                </span>
+                {group.count > 1 && (
+                  <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    ×{group.count}
+                  </span>
+                )}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
 
 type UpcomingRelease = { project: string; projectName: string; version: string; releaseDate: string; description: string; lead: string; done: number; total: number }
 
@@ -86,7 +207,7 @@ function UpcomingReleases({ lang }: { lang: Lang }) {
         {vi ? 'Release sắp tới · Engineering Technology' : 'Upcoming releases · Engineering Technology'}
       </h2>
       {!items ? (
-        <div className="flex gap-2"><Skeleton className="h-9 w-56" /><Skeleton className="h-9 w-56" /><Skeleton className="h-9 w-56" /></div>
+        <div className="flex gap-2 overflow-hidden"><Skeleton className="h-[116px] w-[200px] shrink-0" /><Skeleton className="h-[116px] w-[200px] shrink-0" /><Skeleton className="h-[116px] w-[200px] shrink-0" /></div>
       ) : (
         <div className="flex items-start gap-2">
         <div ref={rowRef} className={cn('flex min-w-0 flex-1 flex-wrap gap-2', !expanded && 'h-[116px] overflow-hidden')}>
@@ -152,7 +273,9 @@ function CompactStageSummary({ counts, total, lang }: { counts: StageCounts; tot
       count: (counts.open ?? 0) + (counts.analysis ?? 0),
       dot: 'bg-slate-400',
       text: 'text-slate-600 dark:text-slate-300',
-      hint: `Analysis & Estimation: ${counts.open ?? 0} · Ready to Dev: ${counts.analysis ?? 0}`,
+      hint: vi
+        ? `Phân tích & ước lượng: ${counts.open ?? 0} · Ready to Dev: ${counts.analysis ?? 0}`
+        : `Analysis & Estimation: ${counts.open ?? 0} · Ready to Dev: ${counts.analysis ?? 0}`,
     },
     {
       id: 'dev',
@@ -176,22 +299,24 @@ function CompactStageSummary({ counts, total, lang }: { counts: StageCounts; tot
       count: counts.done ?? 0,
       dot: 'bg-green-700',
       text: 'text-green-700 dark:text-green-400',
-      hint: `Done & Ready to Launch: ${counts.done ?? 0}`,
+      hint: vi
+        ? `Done & Ready to Launch: ${counts.done ?? 0}`
+        : `Done & Ready to Launch: ${counts.done ?? 0}`,
     },
   ]
 
   return (
     <div className="space-y-2.5">
-      <StageBar counts={counts} className="h-2" />
-      <div className="grid grid-cols-4 gap-1.5">
+      <StageBar counts={counts} className="h-1.5" />
+      <div className="grid grid-cols-4 gap-2 pt-0.5">
         {buckets.map((b) => (
-          <div key={b.id} title={b.hint} className="rounded-md bg-muted/60 px-2 py-1.5">
+          <div key={b.id} title={b.hint} className="min-w-0">
             <div className="flex items-center gap-1">
               <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', b.dot)} />
-              <span className="truncate text-[10px] text-muted-foreground">{b.label}</span>
+              <span className="truncate text-[11px] text-muted-foreground">{b.label}</span>
             </div>
             <div className="mt-0.5 flex items-baseline gap-1">
-              <span className={cn('font-mono text-lg font-bold leading-none', b.count === 0 ? 'text-muted-foreground/50' : b.text)}>
+              <span className={cn('font-mono text-base font-bold leading-none', b.count === 0 ? 'text-muted-foreground/45' : b.text)}>
                 {b.count.toLocaleString(locale)}
               </span>
               <span className="font-mono text-[10px] text-muted-foreground">{pctOf(b.count, total)}%</span>
@@ -209,89 +334,111 @@ function ProjectCard({ project, pinned, onTogglePin, index, lang, stats, failed,
   const total = activeStats?.total ?? 0
   const pct = pctOf(activeStats?.stages.done ?? 0, total)
   const k = encodeURIComponent(project.key)
-  const detailHref = selectedVersion === 'all'
+  const reportHref = selectedVersion === 'all'
     ? `/report?mode=release&projects=${k}`
     : selectedVersion
       ? `/report?mode=release&rel=${encodeURIComponent(`${project.key}::${selectedVersion}`)}`
       : `/report?mode=release&projects=${k}`
+  const overviewHref = selectedVersion && selectedVersion !== 'all'
+    ? `/project/${k}?version=${encodeURIComponent(selectedVersion)}`
+    : `/project/${k}`
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay: Math.min(index, 12) * 0.03 }}
-      className="group relative rounded-lg bg-card p-5 shadow-sm transition-all duration-normal hover:-translate-y-0.5 hover:shadow-md"
+      className="group relative flex flex-col rounded-lg border border-border/60 bg-card p-5 shadow-sm transition-all duration-normal hover:-translate-y-0.5 hover:border-border hover:shadow-md"
     >
       <button
         type="button"
         onClick={() => onTogglePin(project.key)}
         aria-label={pinned ? (lang === 'vi' ? 'Bỏ ghim dự án' : 'Unpin project') : (lang === 'vi' ? 'Ghim dự án' : 'Pin project')}
-        className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="absolute right-3 top-3 z-10 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Star className={cn('h-4 w-4', pinned && 'fill-amber-400 text-amber-400')} />
       </button>
-      <Link href={detailHref} className="block focus:outline-none">
-        <div className="flex items-start gap-3 pr-8">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 font-mono text-xs font-bold text-primary">
-            {project.key.slice(0, 4)}
-          </span>
-          <div className="min-w-0">
-            <h3 className="truncate font-display font-semibold" title={project.name}>{project.name}</h3>
-            <p className="truncate text-xs text-muted-foreground">
-              <span className="font-mono">{project.key}</span>{project.lead ? ` · Lead: ${project.lead}` : ''}
-            </p>
-          </div>
-        </div>
 
-        {stats?.versions && stats.versions.length > 0 && (
-          <div
-            className="mt-3 flex items-center gap-2"
-            onClick={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-            }}
-          >
-            <Tag className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <select
-              value={selectedVersion}
-              onChange={(e) => onSelectVersion(project.key, e.target.value)}
-              aria-label={lang === 'vi' ? 'Chọn Fix Version' : 'Select Fix Version'}
-              className="h-7 w-full truncate rounded-md border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              <option value="all">{lang === 'vi' ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
-              {stats.versions.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} {lang === 'vi' ? 'đang làm' : 'active'} · {v.stages.done}/{v.total} {lang === 'vi' ? 'xong' : 'done'})
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        <div className="mt-4">
-          {activeStats ? (
-            <>
-              <div className="mb-1.5 flex items-baseline justify-between">
-                <span className="text-xs text-muted-foreground">{lang === 'vi' ? 'Hoàn thành (Done)' : 'Completed (Done)'}</span>
-                <span className="font-mono text-sm font-semibold">{pct}%</span>
-              </div>
-              <CompactStageSummary counts={activeStats.stages} total={total} lang={lang} />
-            </>
-          ) : failed ? (
-            <p className="text-xs text-muted-foreground">
-              {lang === 'vi' ? 'Không tải được số liệu cho dự án này.' : 'Failed to load metrics for this project.'}
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              <Skeleton className="h-2 w-full" />
-              <div className="grid grid-cols-4 gap-1.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-11" />)}</div>
-            </div>
-          )}
-        </div>
-        <div className="mt-4 flex items-center justify-end text-xs font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100">
-          {lang === 'vi' ? 'Xem báo cáo' : 'View Report'} <ChevronRight className="h-3.5 w-3.5" />
+      <Link
+        href={reportHref}
+        className="flex items-start gap-3 rounded-md pr-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 font-mono text-xs font-bold text-primary">
+          {project.key.slice(0, 4)}
+        </span>
+        <div className="min-w-0">
+          <h3 className="truncate font-display font-semibold group-hover:text-primary" title={project.name}>{project.name}</h3>
+          <p className="truncate text-xs text-muted-foreground">
+            <span className="font-mono">{project.key}</span>{project.lead ? ` · Lead: ${project.lead}` : ''}
+          </p>
         </div>
       </Link>
+
+      {stats?.versions && stats.versions.length > 0 && (
+        <div className="mt-3 flex items-center gap-2">
+          <Tag className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <select
+            value={selectedVersion}
+            onChange={(e) => onSelectVersion(project.key, e.target.value)}
+            aria-label={lang === 'vi' ? `Chọn Fix Version cho ${project.key}` : `Select Fix Version for ${project.key}`}
+            className="h-7 w-full truncate rounded-md border bg-background px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            <option value="all" className="bg-card text-foreground">{lang === 'vi' ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
+            {stats.versions.map((v) => (
+              <option key={v.name} value={v.name} className="bg-card text-foreground">
+                {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} {lang === 'vi' ? 'đang làm' : 'active'} · {v.stages.done}/{v.total} {lang === 'vi' ? 'xong' : 'done'})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <Link
+        href={reportHref}
+        className="mt-4 block flex-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {activeStats ? (
+          <>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {lang === 'vi' ? 'Tiến độ Done' : 'Done Progress'}
+                {activeStats.overdue > 0 && (
+                  <span className="ml-2 inline-flex items-center gap-0.5 rounded-full bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive">
+                    <AlertTriangle className="h-2.5 w-2.5" />
+                    {activeStats.overdue} {lang === 'vi' ? 'trễ' : 'late'}
+                  </span>
+                )}
+              </span>
+              <span className="font-mono text-sm font-bold">{pct}%</span>
+            </div>
+            <CompactStageSummary counts={activeStats.stages} total={total} lang={lang} />
+          </>
+        ) : failed ? (
+          <p className="text-xs text-muted-foreground">
+            {lang === 'vi' ? 'Không tải được số liệu cho dự án này.' : 'Failed to load metrics for this project.'}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            <Skeleton className="h-2 w-full" />
+            <div className="grid grid-cols-4 gap-1.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-11" />)}</div>
+          </div>
+        )}
+      </Link>
+
+      <div className="mt-4 flex items-center justify-between gap-2 border-t pt-2.5 text-xs">
+        <Link
+          href={overviewHref}
+          className="font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+        >
+          {lang === 'vi' ? 'Dashboard dự án' : 'Project Dashboard'}
+        </Link>
+        <Link
+          href={reportHref}
+          className="inline-flex items-center font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1"
+        >
+          {lang === 'vi' ? 'Báo cáo release' : 'Release Report'} <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
     </motion.div>
   )
 }
@@ -307,6 +454,7 @@ export function HomeClient() {
   const [limit, setLimit] = useState(PAGE)
   const [projectStats, setProjectStats] = useState<Record<string, Stats | null>>({})
   const [selectedVersions, setSelectedVersions] = useState<Record<string, string>>({})
+  const [drawerKey, setDrawerKey] = useState<string | null>(null)
 
   // pick the initial scope from settings: pinned when any, otherwise "mine"
   useEffect(() => {
@@ -332,7 +480,12 @@ export function HomeClient() {
     }
   }, [])
 
-  useEffect(() => { if (scope) load(scope) }, [scope, load])
+  useEffect(() => {
+    if (!scope) return
+    let alive = true
+    queueMicrotask(() => { if (alive) void load(scope) })
+    return () => { alive = false }
+  }, [scope, load])
 
   useEffect(() => {
     let alive = true
@@ -392,6 +545,8 @@ export function HomeClient() {
             : 'Status and progress of your tracked JIRA projects — click a project to view status pipeline, releases, and overdue issues.'
         }
       />
+
+      <UnreadMentionsStrip lang={lang} onOpenIssue={setDrawerKey} />
 
       <UpcomingReleases lang={lang} />
 
@@ -483,6 +638,7 @@ export function HomeClient() {
           )}
         </>
       )}
+      <IssueDetailDrawer issueKey={drawerKey} onClose={() => setDrawerKey(null)} lang={lang} />
     </div>
   )
 }

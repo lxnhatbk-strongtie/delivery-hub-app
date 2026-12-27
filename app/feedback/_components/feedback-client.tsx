@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, Paperclip, Plus, RotateCcw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -10,14 +10,15 @@ import { Input } from '@/components/ui/input'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
-import { fetchJson } from '@/lib/api-client'
+import { ApiError, fetchJson } from '@/lib/api-client'
 import { FEEDBACK_STATUSES, FeedbackStatus } from '@/lib/feedback-apps'
-import { Stage, statusColor } from '@/lib/stages'
+import { Stage, safeHttpUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
 
-type Attachment = { id: number; name: string; sizeKb: number | null; mime: string }
+type Attachment = { id: string; name: string; sizeKb: number | null; mime: string }
 type Item = {
   id: string; appId: string; app: string; title: string; status: string; stage: FeedbackStatus; rowId: number; attachments: Attachment[]; submittedBy: string; assignedTo: string
   date: string | null; jiraKey: string | null; version: string; type: string; priority: string; country: string; notes: string; link: string
@@ -49,7 +50,9 @@ export function FeedbackClient() {
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
   const [saving, setSaving] = useState<string | null>(null)
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null)
   const [createTarget, setCreateTarget] = useState<Item | null>(null)
+  const [detailKey, setDetailKey] = useState<string | null>(null)
 
   const load = useCallback((refresh: boolean) => {
     setLoading(true)
@@ -86,7 +89,8 @@ export function FeedbackClient() {
     return c
   }, [byApp])
 
-  const driftCount = useMemo(() => byApp.filter((i) => getDriftTarget(i) !== null).length, [byApp, getDriftTarget])
+  const driftItems = useMemo(() => byApp.filter((i) => getDriftTarget(i) !== null), [byApp, getDriftTarget])
+  const driftCount = driftItems.length
   const missingJiraCount = useMemo(() => byApp.filter((i) => !i.jiraKey && i.stage !== 'done').length, [byApp])
 
   const filtered = useMemo(() => {
@@ -114,6 +118,60 @@ export function FeedbackClient() {
       toast.error(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(null)
+    }
+  }
+
+  const syncAllDrifted = async () => {
+    if (syncProgress || driftItems.length === 0) return
+    const targets = driftItems
+      .map((item) => ({ item, next: getDriftTarget(item) }))
+      .filter((x): x is { item: Item; next: FeedbackStatus } => x.next !== null)
+    if (targets.length === 0) return
+    setSyncProgress({ done: 0, total: targets.length })
+    let ok = 0
+    let failed = 0
+    const updatedMap = new Map<string, { stage: FeedbackStatus; status: string }>()
+    let idx = 0
+    const workers = Array.from({ length: Math.min(4, targets.length) }, async () => {
+      while (idx < targets.length) {
+        const { item, next } = targets[idx++]
+        try {
+          const res = await fetchJson<{ value: string }>('/api/feedback/status', {
+            method: 'POST',
+            body: JSON.stringify({ appId: item.appId, rowId: item.rowId, status: next }),
+          })
+          updatedMap.set(`${item.appId}-${item.rowId}`, { stage: next, status: res.value })
+          ok += 1
+        } catch {
+          failed += 1
+        } finally {
+          setSyncProgress((p) => (p ? { ...p, done: p.done + 1 } : p))
+        }
+      }
+    })
+    await Promise.all(workers)
+    setSyncProgress(null)
+    if (updatedMap.size > 0) {
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              items: d.items.map((x) => {
+                const u = updatedMap.get(`${x.appId}-${x.rowId}`)
+                return u ? { ...x, stage: u.stage, status: u.status } : x
+              }),
+            }
+          : d,
+      )
+    }
+    if (failed === 0) {
+      toast.success(vi ? `Đã đồng bộ thành công ${ok} phản hồi lên Smartsheet.` : `Synced ${ok} feedback item(s) to Smartsheet.`)
+    } else {
+      toast.warning(
+        vi
+          ? `Đã đồng bộ ${ok}/${targets.length} phản hồi (${failed} lỗi).`
+          : `Synced ${ok}/${targets.length} feedback items (${failed} failed).`,
+      )
     }
   }
 
@@ -158,9 +216,9 @@ export function FeedbackClient() {
       {loading && !data ? (
         <LoadingState label={vi ? 'Đang tải feedback từ Smartsheet…' : 'Loading feedback from Smartsheet…'} />
       ) : error ? (
-        <StatusMessage error={error} onRetry={() => load(false)} />
+        <StatusMessage error={error} settingsHash="smartsheet" onRetry={() => load(false)} />
       ) : data?.error ? (
-        <p className="rounded-lg bg-card p-5 text-sm text-muted-foreground shadow-sm">{data.error}</p>
+        <StatusMessage error={new ApiError(data.error, data.code ?? 'SMARTSHEET', 500)} settingsHash="smartsheet" onRetry={() => load(true)} />
       ) : (
         <>
           <div className="print-card space-y-4 rounded-lg bg-card p-5 shadow-sm">
@@ -199,7 +257,7 @@ export function FeedbackClient() {
                       <span className={cn('text-xs', on ? 'font-semibold text-foreground' : 'text-muted-foreground')}>{st.label[lang]}</span>
                     </div>
                     <div className="mt-0.5 flex items-baseline gap-1.5">
-                      <span className={cn('font-mono text-xl font-semibold', st.text)}>{counts[st.id].toLocaleString()}</span>
+                      <span className={cn('font-mono text-xl font-semibold', st.text)}>{counts[st.id].toLocaleString(vi ? 'vi-VN' : 'en-US')}</span>
                       <span className="font-mono text-xs text-muted-foreground">{total ? Math.round((counts[st.id] / total) * 1000) / 10 : 0}%</span>
                     </div>
                   </button>
@@ -209,19 +267,32 @@ export function FeedbackClient() {
             {(driftCount > 0 || missingJiraCount > 0) && (
               <div className="no-print flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
                 {driftCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => { setJiraFilter((f) => (f === 'drift' ? 'all' : 'drift')); setPage(0) }}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition-colors',
-                      jiraFilter === 'drift'
-                        ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                        : 'border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300',
-                    )}
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    {vi ? `Lệch trạng thái JIRA ↔ Smartsheet (${driftCount})` : `JIRA ↔ Smartsheet drift (${driftCount})`}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { setJiraFilter((f) => (f === 'drift' ? 'all' : 'drift')); setPage(0) }}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium transition-colors',
+                        jiraFilter === 'drift'
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300',
+                      )}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {vi ? `Lệch trạng thái JIRA ↔ Smartsheet (${driftCount})` : `JIRA ↔ Smartsheet drift (${driftCount})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!syncProgress}
+                      onClick={syncAllDrifted}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-60"
+                    >
+                      {syncProgress ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightLeft className="h-3.5 w-3.5" />}
+                      {syncProgress
+                        ? `${syncProgress.done}/${syncProgress.total}`
+                        : (vi ? `Đồng bộ tất cả (${driftCount})` : `Sync All (${driftCount})`)}
+                    </button>
+                  </>
                 )}
                 {missingJiraCount > 0 && (
                   <button
@@ -245,8 +316,8 @@ export function FeedbackClient() {
           <div className="print-card space-y-3 rounded-lg bg-card p-5 shadow-sm">
             <div className="no-print flex flex-wrap items-end gap-2 text-xs">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder={vi ? 'Tìm ID, nội dung, người gửi, JIRA key…' : 'Search ID, text, submitter, JIRA key…'} className="h-9 w-72 pl-8" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} aria-label={vi ? 'Tìm kiếm phản hồi' : 'Search feedback'} placeholder={vi ? 'Tìm ID, nội dung, người gửi, JIRA key…' : 'Search ID, text, submitter, JIRA key…'} className="h-9 w-72 pl-8" />
               </div>
               <label className="flex flex-col gap-1">
                 <span className="text-muted-foreground">{vi ? 'Từ ngày' : 'From'}</span>
@@ -266,18 +337,15 @@ export function FeedbackClient() {
               <p className="py-8 text-center text-sm text-muted-foreground">{vi ? 'Không có feedback phù hợp.' : 'No matching feedback.'}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1160px] text-left text-sm">
+                <table className="w-full text-left text-sm">
                   <thead className="text-xs text-muted-foreground">
                     <tr className="border-b">
-                      <th className="py-2 pr-3 font-medium">ID</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Nội dung' : 'Feedback'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Ứng dụng' : 'Application'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Trạng thái' : 'Status'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Người gửi' : 'Submitted by'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Quốc gia' : 'Country'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'Ngày gửi' : 'Date'}</th>
-                      <th className="py-2 pr-3 font-medium">{vi ? 'JIRA & Đồng bộ' : 'JIRA & Sync'}</th>
-                      <th className="py-2 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
+                      <th className="w-28 py-2 pr-3 font-medium">ID</th>
+                      <th className="py-2 pr-3 font-medium">{vi ? 'Nội dung & Ứng dụng' : 'Feedback & App'}</th>
+                      <th className="w-36 py-2 pr-3 font-medium">{vi ? 'Trạng thái' : 'Status'}</th>
+                      <th className="w-48 py-2 pr-3 font-medium">{vi ? 'Người gửi & Ngày' : 'Submitter & Date'}</th>
+                      <th className="w-44 py-2 pr-3 font-medium">{vi ? 'JIRA & Đồng bộ' : 'JIRA & Sync'}</th>
+                      <th className="w-40 py-2 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -285,34 +353,37 @@ export function FeedbackClient() {
                       const jira = getJira(i)
                       const driftTarget = getDriftTarget(i)
                       const rowSaving = saving === `${i.appId}-${i.rowId}`
+                      const safeItemLink = safeHttpUrl(i.link)
+                      const safeAppLink = safeHttpUrl(appUrl.get(i.appId))
                       return (
-                        <tr key={`${i.appId}-${i.id}`} className={cn('border-b border-border/50 align-top last:border-0 hover:bg-muted/40', driftTarget && 'bg-amber-500/5')}>
-                          <td className="whitespace-nowrap py-2 pr-3 font-mono text-xs text-muted-foreground">
-                            {i.link ? (
-                              <a href={i.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-primary hover:underline" title={vi ? 'Mở trong Smartsheet' : 'Open in Smartsheet'}>
+                        <tr key={`${i.appId}-${i.rowId}`} className={cn('group border-b border-border/50 align-top last:border-0 hover:bg-muted/40', driftTarget && 'bg-amber-500/5')}>
+                          <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-xs text-muted-foreground">
+                            {safeItemLink ? (
+                              <a href={safeItemLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-primary hover:underline" title={vi ? 'Mở trong Smartsheet' : 'Open in Smartsheet'}>
                                 {i.id}<ExternalLink className="h-3 w-3" />
                               </a>
                             ) : i.id}
                           </td>
-                          <td className="max-w-md py-2 pr-3">
-                            <div className="font-medium">{i.title || '—'}</div>
+                          <td className="max-w-lg py-2.5 pr-3">
+                            <div className="font-medium leading-snug">{i.title || '—'}</div>
                             {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={i.notes}>{i.notes}</div>}
-                            {(i.version || i.type) && (
-                              <div className="mt-0.5 text-[11px] text-muted-foreground">{[i.type, i.version && `v${i.version}`].filter(Boolean).join(' · ')}</div>
-                            )}
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                              {safeAppLink ? (
+                                <a href={safeAppLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary hover:underline" title={safeAppLink}>
+                                  {i.app}<ExternalLink className="h-2.5 w-2.5" />
+                                </a>
+                              ) : (
+                                <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground/80">{i.app}</span>
+                              )}
+                              {i.type && <span>· {i.type}</span>}
+                              {i.version && <span className="font-mono">· v{i.version}</span>}
+                            </div>
                           </td>
-                          <td className="whitespace-nowrap py-2 pr-3 text-xs">
-                            {appUrl.get(i.appId) ? (
-                              <a href={appUrl.get(i.appId)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline" title={appUrl.get(i.appId)}>
-                                {i.app}<ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : i.app}
-                          </td>
-                          <td className="whitespace-nowrap py-2 pr-3">
+                          <td className="whitespace-nowrap py-2.5 pr-3">
                             <span className="inline-flex items-center gap-1.5">
                               <select
                                 value={i.stage}
-                                disabled={rowSaving}
+                                disabled={rowSaving || !!syncProgress}
                                 onChange={(e) => changeStatus(i, e.target.value as FeedbackStatus)}
                                 title={i.status ? `Smartsheet: ${i.status}` : undefined}
                                 aria-label={vi ? 'Đổi trạng thái' : 'Change status'}
@@ -323,13 +394,30 @@ export function FeedbackClient() {
                               {rowSaving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
                             </span>
                           </td>
-                          <td className="min-w-[150px] break-words py-2 pr-3 text-xs">{i.submittedBy || '—'}</td>
-                          <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.country}</td>
-                          <td className="whitespace-nowrap py-2 pr-3 text-xs">{i.date ? fmtVN(i.date) : '—'}</td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            <div className="break-words font-medium text-foreground/90">{i.submittedBy || '—'}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                              {i.date && <span>{fmtVN(i.date)}</span>}
+                              {i.country && i.country !== '---' && (
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">{i.country}</span>
+                              )}
+                            </div>
+                          </td>
                           <td className="whitespace-nowrap py-2 pr-3">
                             {i.jiraKey ? (
                               <div className="flex flex-col items-start gap-1">
-                                {data?.baseUrl ? <IssueKeyLink baseUrl={data.baseUrl} issueKey={i.jiraKey} /> : <span className="font-mono text-xs">{i.jiraKey}</span>}
+                                <div className="flex items-center gap-1">
+                                  {data?.baseUrl ? <IssueKeyLink baseUrl={data.baseUrl} issueKey={i.jiraKey} /> : <span className="font-mono text-xs">{i.jiraKey}</span>}
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetailKey(i.jiraKey)}
+                                    title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
+                                    aria-label={vi ? `Xem chi tiết ${i.jiraKey}` : `View details ${i.jiraKey}`}
+                                    className="no-print rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+                                  >
+                                    <PanelRightOpen className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                                 {jira && (
                                   <span className={cn('inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium', statusColor(jira.status, jira.statusCategory))}>
                                     {jira.status}
@@ -422,6 +510,7 @@ export function FeedbackClient() {
           )
         }}
       />
+      <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
     </div>
   )
 }

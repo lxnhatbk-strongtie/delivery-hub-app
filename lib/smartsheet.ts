@@ -1,8 +1,9 @@
 import { FeedbackApp as AppDef, FeedbackStatus, classifyFeedback, makeFeedbackApp } from '@/lib/feedback-apps'
 import { decrypt, getOwnerKey } from '@/lib/jira'
 import { envDefaultSettings, envSmartsheetToken, readSettings } from '@/lib/settings-store'
+import { safeHttpUrl } from '@/lib/stages'
 
-export type FeedbackAttachment = { id: number; name: string; sizeKb: number | null; mime: string }
+export type FeedbackAttachment = { id: string; name: string; sizeKb: number | null; mime: string }
 
 export type FeedbackItem = {
   id: string
@@ -25,10 +26,15 @@ export type FeedbackItem = {
   link: string
 }
 
-export type FeedbackApp = { id: string; name: string; code: string; sheetId: number; url: string; total: number; error?: string }
+export type FeedbackApp = { id: string; name: string; code: string; sheetId: string; url: string; total: number; error?: string }
 
 type Cell = { columnId: number; value?: unknown; displayValue?: string }
 type SheetResponse = { name: string; permalink?: string; columns: { id: number; title: string }[]; rows: { id: number; cells: Cell[] }[] }
+type SmartsheetConfig = {
+  ownerKey: string
+  token: string | null
+  apps: (AppDef & { custom?: boolean })[]
+}
 
 const FIELDS: Record<string, RegExp> = {
   id: /^issue id$/i,
@@ -46,7 +52,15 @@ const FIELDS: Record<string, RegExp> = {
 }
 
 const CACHE_MS = 5 * 60 * 1000
-const cache = new Map<number, { at: number; sheet: SheetResponse }>()
+const MAX_CACHE = 200
+const SMARTSHEET_TIMEOUT_MS = 20_000
+const SHEET_ID_RE = /^\d{6,20}$/
+const ATTACHMENT_ID_RE = /^[1-9]\d{0,19}$/
+const ALLOWED_ATTACHMENT_HOST_RE = /(?:^|\.)(?:smartsheet\.com|amazonaws\.com|s3[.-][a-z0-9-]+\.amazonaws\.com)$/i
+
+const sheetCache = new Map<string, { at: number; sheet: SheetResponse }>()
+const attCache = new Map<string, { at: number; byRow: Map<number, FeedbackAttachment[]> }>()
+const cacheGen = new Map<string, number>()
 
 export class SmartsheetError extends Error {
   code: string
@@ -58,137 +72,231 @@ export class SmartsheetError extends Error {
   }
 }
 
-const ssState = globalThis as typeof globalThis & { ssToken?: string; ssSheets?: { sheetId: string; name: string }[] | null }
+class SmartsheetNotConfigured extends SmartsheetError {
+  constructor() {
+    super('Chưa cấu hình Smartsheet API token. Vào trang Cài đặt để nhập token.', 'NOT_CONFIGURED', 412)
+  }
+}
 
-/** Refreshes the Smartsheet token and sheet list from saved settings, falling back to .env.local defaults. */
-async function syncSettings(): Promise<void> {
-  const row = await readSettings(await getOwnerKey()).catch(() => null)
+export function clearSmartsheetCacheFor(ownerKey: string): void {
+  if (cacheGen.size > 200) cacheGen.clear()
+  cacheGen.set(ownerKey, (cacheGen.get(ownerKey) ?? 0) + 1)
+  const prefix = `${ownerKey}|`
+  for (const k of Array.from(sheetCache.keys())) if (k.startsWith(prefix)) sheetCache.delete(k)
+  for (const k of Array.from(attCache.keys())) if (k.startsWith(prefix)) attCache.delete(k)
+}
+
+/** Loads request-scoped Smartsheet credentials & sheet definitions without shared mutable globals. */
+async function getSmartsheetConfig(explicitOwner?: string): Promise<SmartsheetConfig> {
+  const ownerKey = explicitOwner ?? (await getOwnerKey())
+  const row = await readSettings(ownerKey).catch(() => null)
   const saved = decrypt(row?.smartsheetTokenEncrypted)
-  const next = saved || envSmartsheetToken() || ''
-  if (next !== ssState.ssToken) { cache.clear(); attCache.clear() }
-  ssState.ssToken = next
-  ssState.ssSheets = row?.sheets ?? null
-}
-
-function currentToken(): string | undefined { return ssState.ssToken || undefined }
-
-async function getApps(): Promise<(AppDef & { custom?: boolean })[]> {
-  await syncSettings()
+  const token = saved || envSmartsheetToken() || null
   const envApps = envDefaultSettings().sheetApps
-  if (!ssState.ssSheets) return envApps
-  const byId = new Map(envApps.map((a) => [String(a.sheetId), a]))
-  return ssState.ssSheets.map((e) => {
-    const known = byId.get(e.sheetId)
-    if (known) return { ...known, name: e.name || known.name }
-    return {
-      ...makeFeedbackApp({ sheetId: e.sheetId, name: e.name }),
-      custom: !e.name,
-    }
-  })
+  let apps: (AppDef & { custom?: boolean })[]
+  if (!row?.sheets) {
+    apps = envApps.map((a) => ({ ...a }))
+  } else {
+    const byId = new Map(envApps.map((a) => [a.sheetId, a]))
+    apps = row.sheets
+      .filter((e) => SHEET_ID_RE.test(e.sheetId))
+      .map((e) => {
+        const known = byId.get(e.sheetId)
+        if (known) return { ...known, name: e.name || known.name }
+        return {
+          ...makeFeedbackApp({ sheetId: e.sheetId, name: e.name }),
+          custom: !e.name,
+        }
+      })
+  }
+  return { ownerKey, token, apps }
 }
 
-async function loadSheet(sheetId: number, force: boolean): Promise<SheetResponse> {
-  const token = currentToken()
-  if (!token) throw new SmartsheetNotConfigured()
-  const hit = cache.get(sheetId)
+function requireToken(cfg: SmartsheetConfig): string {
+  if (!cfg.token) throw new SmartsheetNotConfigured()
+  return cfg.token
+}
+
+async function smartsheetFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(SMARTSHEET_TIMEOUT_MS),
+    })
+  } catch (e) {
+    throw new SmartsheetError(
+      `Không kết nối được tới Smartsheet (${e instanceof Error ? e.message : 'lỗi mạng'}).`,
+      'NETWORK',
+      502,
+    )
+  }
+}
+
+function cacheKey(ownerKey: string, sheetId: string): string {
+  return `${ownerKey}|${sheetId}`
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, val: V): void {
+  map.set(key, val)
+  if (map.size > MAX_CACHE) {
+    const first = map.keys().next().value
+    if (first !== undefined) map.delete(first)
+  }
+}
+
+async function loadSheet(cfg: SmartsheetConfig, sheetId: string, force: boolean): Promise<SheetResponse> {
+  if (!SHEET_ID_RE.test(sheetId)) throw new SmartsheetError('Smartsheet ID không hợp lệ.', 'BAD_REQUEST', 400)
+  const token = requireToken(cfg)
+  const key = cacheKey(cfg.ownerKey, sheetId)
+  const gen = cacheGen.get(cfg.ownerKey) ?? 0
+  const hit = sheetCache.get(key)
   if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.sheet
-  const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${sheetId}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+
+  const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(sheetId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
   if (!res.ok) {
     const code = res.status === 401 ? 'SMARTSHEET_AUTH' : 'SMARTSHEET'
-    throw new SmartsheetError(res.status === 401 ? 'Smartsheet token không hợp lệ hoặc đã bị thu hồi.' : `Smartsheet trả về lỗi ${res.status}.`, code, res.status)
+    throw new SmartsheetError(
+      res.status === 401 ? 'Smartsheet token không hợp lệ hoặc đã bị thu hồi.' : `Smartsheet trả về lỗi ${res.status}.`,
+      code,
+      res.status,
+    )
   }
-  const sheet = (await res.json()) as SheetResponse
-  cache.set(sheetId, { at: Date.now(), sheet })
+  const sheet = (await res.json().catch(() => null)) as SheetResponse | null
+  if (!sheet || !Array.isArray(sheet.columns) || !Array.isArray(sheet.rows)) {
+    throw new SmartsheetError('Smartsheet trả về dữ liệu không hợp lệ.', 'SMARTSHEET', 502)
+  }
+  if ((cacheGen.get(cfg.ownerKey) ?? 0) === gen) {
+    setBounded(sheetCache, key, { at: Date.now(), sheet })
+  }
   return sheet
 }
 
-type AttachmentRow = { id: number; name: string; sizeInKb?: number; mimeType?: string; parentType: string; parentId: number }
-const attCache = new Map<number, { at: number; byRow: Map<number, FeedbackAttachment[]> }>()
+type AttachmentRow = { id: number | string; name: string; sizeInKb?: number; mimeType?: string; parentType: string; parentId: number }
 
-function authHeaders(): Record<string, string> {
-  const token = currentToken()
-  if (!token) throw new SmartsheetNotConfigured()
-  return { Authorization: `Bearer ${token}` }
-}
-
-async function loadAttachments(sheetId: number, force: boolean): Promise<Map<number, FeedbackAttachment[]>> {
-  const hit = attCache.get(sheetId)
+async function loadAttachments(cfg: SmartsheetConfig, sheetId: string, force: boolean): Promise<Map<number, FeedbackAttachment[]>> {
+  const token = requireToken(cfg)
+  const key = cacheKey(cfg.ownerKey, sheetId)
+  const gen = cacheGen.get(cfg.ownerKey) ?? 0
+  const hit = attCache.get(key)
   if (!force && hit && Date.now() - hit.at < CACHE_MS) return hit.byRow
   const byRow = new Map<number, FeedbackAttachment[]>()
   try {
-    const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${sheetId}/attachments?includeAll=true`, { headers: authHeaders(), cache: 'no-store' })
+    const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(sheetId)}/attachments?includeAll=true`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
     if (res.ok) {
-      const body = (await res.json()) as { data?: AttachmentRow[] }
+      const body = (await res.json().catch(() => ({}))) as { data?: AttachmentRow[] }
       for (const a of body.data ?? []) {
         if (a.parentType !== 'ROW') continue
         const list = byRow.get(a.parentId) ?? []
-        list.push({ id: a.id, name: a.name, sizeKb: a.sizeInKb ?? null, mime: a.mimeType ?? '' })
+        list.push({ id: String(a.id), name: a.name, sizeKb: a.sizeInKb ?? null, mime: a.mimeType ?? '' })
         byRow.set(a.parentId, list)
       }
     }
   } catch (e) {
     if (e instanceof SmartsheetError && e.code === 'NOT_CONFIGURED') throw e
   }
-  attCache.set(sheetId, { at: Date.now(), byRow })
+  if ((cacheGen.get(cfg.ownerKey) ?? 0) === gen) {
+    setBounded(attCache, key, { at: Date.now(), byRow })
+  }
   return byRow
 }
 
-export async function attachmentUrl(appId: string, attachmentId: number): Promise<string> {
-  const app = (await getApps()).find((a) => a.id === appId)
+export function isAllowedAttachmentRedirectUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl)
+    if (u.protocol !== 'https:' || u.username || u.password) return false
+    return ALLOWED_ATTACHMENT_HOST_RE.test(u.hostname)
+  } catch {
+    return false
+  }
+}
+
+export async function attachmentUrl(appId: string, attachmentId: string | number): Promise<string> {
+  const idStr = String(attachmentId ?? '').trim()
+  if (!ATTACHMENT_ID_RE.test(idStr)) throw new SmartsheetError('Attachment ID không hợp lệ.', 'BAD_REQUEST', 400)
+  const cfg = await getSmartsheetConfig()
+  const token = requireToken(cfg)
+  const app = cfg.apps.find((a) => a.id === appId)
   if (!app) throw new SmartsheetError('Ứng dụng không hợp lệ.', 'BAD_REQUEST', 400)
-  const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${app.sheetId}/attachments/${attachmentId}`, { headers: authHeaders(), cache: 'no-store' })
+
+  const res = await smartsheetFetch(
+    `https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(app.sheetId)}/attachments/${encodeURIComponent(idStr)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
   if (!res.ok) throw new SmartsheetError(`Không lấy được attachment (lỗi ${res.status}).`, 'SMARTSHEET', res.status === 404 ? 404 : 502)
-  const body = (await res.json()) as { url?: string }
+  const body = (await res.json().catch(() => ({}))) as { url?: string; attachmentType?: string }
   if (!body.url) throw new SmartsheetError('Attachment không có đường dẫn tải.', 'SMARTSHEET', 404)
+  if (body.attachmentType && body.attachmentType !== 'FILE') {
+    throw new SmartsheetError('Chỉ hỗ trợ tải tệp đính kèm trực tiếp (FILE).', 'FORBIDDEN', 403)
+  }
+  if (!isAllowedAttachmentRedirectUrl(body.url)) {
+    throw new SmartsheetError('Đường dẫn tệp đính kèm không thuộc miền Smartsheet hợp lệ.', 'FORBIDDEN', 403)
+  }
   return body.url
 }
 
+export async function verifyFeedbackRow(appId: string, rowId: number): Promise<void> {
+  if (!Number.isSafeInteger(rowId) || rowId <= 0) {
+    throw new SmartsheetError('Row ID không hợp lệ.', 'BAD_REQUEST', 400)
+  }
+  const cfg = await getSmartsheetConfig()
+  const app = cfg.apps.find((a) => a.id === appId)
+  if (!app) throw new SmartsheetError('Ứng dụng không hợp lệ.', 'BAD_REQUEST', 400)
+  const sheet = await loadSheet(cfg, app.sheetId, false)
+  if (!sheet.rows.some((r) => r.id === rowId)) {
+    throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
+  }
+}
+
 export async function setFeedbackStatus(appId: string, rowId: number, status: FeedbackStatus): Promise<string> {
-  const app = (await getApps()).find((a) => a.id === appId)
+  if (!Number.isSafeInteger(rowId) || rowId <= 0) throw new SmartsheetError('Row ID không hợp lệ.', 'BAD_REQUEST', 400)
+  const cfg = await getSmartsheetConfig()
+  const token = requireToken(cfg)
+  const app = cfg.apps.find((a) => a.id === appId)
   const value = app?.writeStatus[status]
   if (!app || !value) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
-  const sheet = await loadSheet(app.sheetId, false)
+  const sheet = await loadSheet(cfg, app.sheetId, false)
   const col = sheet.columns.find((c) => FIELDS.status.test(c.title.trim()))
   if (!col) throw new SmartsheetError('Không tìm thấy cột Status trong sheet.', 'BAD_REQUEST', 422)
   if (!sheet.rows.some((r) => r.id === rowId)) throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
-  const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${app.sheetId}/rows`, {
+  const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(app.sheetId)}/rows`, {
     method: 'PUT',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify([{ id: rowId, cells: [{ columnId: col.id, value }] }]),
-    cache: 'no-store',
   })
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { message?: string }
     throw new SmartsheetError(`Smartsheet từ chối cập nhật: ${err.message ?? res.status}`, 'SMARTSHEET', res.status === 403 ? 403 : 502)
   }
-  cache.delete(app.sheetId)
+  clearSmartsheetCacheFor(cfg.ownerKey)
   return value
 }
 
 export async function setFeedbackJiraKey(appId: string, rowId: number, jiraKey: string): Promise<void> {
-  const app = (await getApps()).find((a) => a.id === appId)
+  if (!Number.isSafeInteger(rowId) || rowId <= 0) throw new SmartsheetError('Row ID không hợp lệ.', 'BAD_REQUEST', 400)
+  const cfg = await getSmartsheetConfig()
+  const token = requireToken(cfg)
+  const app = cfg.apps.find((a) => a.id === appId)
   if (!app || !jiraKey.trim()) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
-  const sheet = await loadSheet(app.sheetId, false)
+  const sheet = await loadSheet(cfg, app.sheetId, false)
   const col = sheet.columns.find((c) => FIELDS.jiraKey.test(c.title.trim()))
   if (!col) throw new SmartsheetError('Không tìm thấy cột Issue Key trong sheet.', 'BAD_REQUEST', 422)
   if (!sheet.rows.some((r) => r.id === rowId)) throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
-  const res = await fetch(`https://api.smartsheet.com/2.0/sheets/${app.sheetId}/rows`, {
+  const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(app.sheetId)}/rows`, {
     method: 'PUT',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify([{ id: rowId, cells: [{ columnId: col.id, value: jiraKey.trim() }] }]),
-    cache: 'no-store',
   })
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { message?: string }
     throw new SmartsheetError(`Smartsheet từ chối cập nhật Issue Key: ${err.message ?? res.status}`, 'SMARTSHEET', res.status === 403 ? 403 : 502)
   }
-  cache.delete(app.sheetId)
-}
-
-class SmartsheetNotConfigured extends SmartsheetError {
-  constructor() {
-    super('Chưa cấu hình Smartsheet API token. Vào trang Cài đặt để nhập token.', 'NOT_CONFIGURED', 412)
-  }
+  clearSmartsheetCacheFor(cfg.ownerKey)
 }
 
 const text = (c?: Cell): string => {
@@ -205,19 +313,24 @@ const contactText = (c?: Cell): string => {
   return name && name.toLowerCase() !== email.toLowerCase() ? `${name} (${email})` : email
 }
 
-export async function loadFeedback(force = false): Promise<{ apps: FeedbackApp[]; items: FeedbackItem[] }> {
-  const apps = await getApps()
+export async function loadFeedback(force = false, explicitOwner?: string): Promise<{ apps: FeedbackApp[]; items: FeedbackItem[] }> {
+  const cfg = await getSmartsheetConfig(explicitOwner)
+  requireToken(cfg)
   const results = await Promise.all(
-    apps.map(async (app) => {
+    cfg.apps.map(async (app) => {
       try {
-        const sheet = await loadSheet(app.sheetId, force)
-        if (app.custom && sheet.name) { app.name = sheet.name; app.code = sheet.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 4).toUpperCase() || app.code }
-        const attachments = await loadAttachments(app.sheetId, force)
+        const sheet = await loadSheet(cfg, app.sheetId, force)
+        if (app.custom && sheet.name) {
+          app.name = sheet.name
+          app.code = sheet.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 4).toUpperCase() || app.code
+        }
+        const attachments = await loadAttachments(cfg, app.sheetId, force)
         const colField = new Map<number, string>()
         for (const col of sheet.columns) {
           const f = Object.keys(FIELDS).find((k) => FIELDS[k].test(col.title.trim()) && ![...colField.values()].includes(k))
           if (f) colField.set(col.id, f)
         }
+        const safePermalink = safeHttpUrl(sheet.permalink)
         const items: FeedbackItem[] = []
         for (const row of sheet.rows) {
           const v: Record<string, string> = {}
@@ -247,7 +360,7 @@ export async function loadFeedback(force = false): Promise<{ apps: FeedbackApp[]
             priority: v.priority ?? '',
             country: v.country || '---',
             notes: v.notes ?? '',
-            link: sheet.permalink ? `${sheet.permalink}?rowId=${row.id}` : '',
+            link: safePermalink ? `${safePermalink}?rowId=${row.id}` : '',
           })
         }
         return { app: { ...app, total: items.length } as FeedbackApp, items }

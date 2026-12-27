@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  clearCacheFor, countIssues, errorResponse, getJiraConfig, getVersions, isReadyToLaunchStatus, jiraFetch, jqlKeys, searchIssues,
+  clearCacheFor, countIssues, errorResponse, getJiraConfig, getVersions, isReadyToLaunchStatus, isValidProjectKey, jiraFetch, jqlKeys, searchIssues,
   JiraIssue, JiraVersion,
 } from '@/lib/jira';
 import { classifyStage, emptyCounts, totalOf, STAGES, Stage, StageCounts } from '@/lib/stages';
@@ -18,7 +18,9 @@ function stageCounts(open: JiraIssue[], doneBase: number, openTotal = open.lengt
 
 export async function GET(req: Request, { params }: { params: Promise<{ key: string }> }) {
   try {
-    const { key } = await params;
+    const { key: rawKey } = await params;
+    const key = String(rawKey ?? '').trim().toUpperCase();
+    if (!isValidProjectKey(key)) return NextResponse.json({ error: 'Project key không hợp lệ.' }, { status: 400 });
     const requestedVersion = new URL(req.url).searchParams.get('version');
     const cfg = await getJiraConfig();
     if (new URL(req.url).searchParams.get('refresh') === '1') clearCacheFor(cfg.ownerKey);

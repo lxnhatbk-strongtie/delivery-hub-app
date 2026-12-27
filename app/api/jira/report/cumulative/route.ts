@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { errorResponse, getJiraConfig } from '@/lib/jira';
 import { cumulativeBetween, defaultCumulativeFrom, firstCreated, parseScope, readyToLaunchIssues, releaseStartDate } from '@/lib/report-query';
-import { parseYmd, todayVN } from '@/lib/week';
+import { parseYmd, todayVN, toYmd } from '@/lib/week';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,10 +12,14 @@ export async function GET(req: Request) {
     const scope = parseScope(sp);
     if ('error' in scope) return NextResponse.json({ error: scope.error }, { status: 400 });
     const today = todayVN();
-    let to = parseYmd(sp.get('to')) ? (sp.get('to') as string) : today;
+    const parsedTo = parseYmd(sp.get('to'));
+    let to = parsedTo ? toYmd(parsedTo) : today;
     if (to > today) to = today;
-    let from = sp.get('from') as string;
-    if (!parseYmd(from)) {
+    const parsedFrom = parseYmd(sp.get('from'));
+    let from: string;
+    if (parsedFrom) {
+      from = toYmd(parsedFrom);
+    } else {
       const relStart = scope.mode === 'release' ? await releaseStartDate(cfg, scope.releases) : null;
       from = defaultCumulativeFrom(scope.mode, today, relStart ? null : await firstCreated(cfg, scope.base), relStart);
     }

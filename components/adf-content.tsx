@@ -75,10 +75,12 @@ function applyMarks(text: React.ReactNode, marks?: AdfMark[], keyPrefix = ''): R
         )
       }
       case 'textColor': {
-        const color = typeof mark.attrs?.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(mark.attrs.color)
+        const rawColor = typeof mark.attrs?.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(mark.attrs.color)
           ? mark.attrs.color
           : undefined
-        return color ? <span key={k} style={{ color }}>{acc}</span> : acc
+        // Skip near-black Jira default ink colors so dark mode text remains legible.
+        const isDarkInk = rawColor ? /^#(0|1|2)[0-9a-f](0|1|2)[0-9a-f](0|1|2|3|4)[0-9a-f]?$/i.test(rawColor) : false
+        return rawColor && !isDarkInk ? <span key={k} style={{ color: rawColor }}>{acc}</span> : acc
       }
       case 'subsup':
         return mark.attrs?.type === 'sup' ? <sup key={k}>{acc}</sup> : <sub key={k}>{acc}</sub>
@@ -124,7 +126,8 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
     }
 
     case 'heading': {
-      const level = Math.min(6, Math.max(1, Number(node.attrs?.level ?? 3)))
+      const rawLevel = Number(node.attrs?.level ?? 3)
+      const level = Number.isFinite(rawLevel) ? Math.min(6, Math.max(1, Math.trunc(rawLevel))) : 3
       const cls = level <= 2
         ? 'mt-3 mb-1 font-display text-sm font-semibold text-foreground'
         : 'mt-2.5 mb-1 font-display text-xs font-semibold text-foreground'
@@ -288,7 +291,9 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
     case 'date': {
       const ts = Number(node.attrs?.timestamp)
       if (!Number.isFinite(ts)) return null
-      const ymd = new Date(ts).toISOString().slice(0, 10)
+      const d = new Date(ts)
+      if (Number.isNaN(d.getTime())) return null
+      const ymd = d.toISOString().slice(0, 10)
       return (
         <span key={key} className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
           {fmtVN(ymd)}

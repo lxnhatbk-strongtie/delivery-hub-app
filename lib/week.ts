@@ -8,10 +8,11 @@ export function toYmd(d: Date): string {
 }
 
 export function parseYmd(s?: string | null): Date | null {
-  if (!s || !/^\d{4}-\d{2}-\d{2}/.test(s)) return null;
-  const [y, m, d] = s.slice(0, 10).split('-').map((v: string) => Number(v));
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const [y, m, d] = s.split('-').map((v: string) => Number(v));
   const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (Number.isNaN(date.getTime()) || toYmd(date) !== s) return null;
+  return date;
 }
 
 export function addDays(ymd: string, days: number): string {

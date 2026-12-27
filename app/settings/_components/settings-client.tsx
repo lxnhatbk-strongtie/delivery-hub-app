@@ -1,6 +1,6 @@
 'use client'
 
-import { ReactNode, useEffect, useMemo, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, CheckCircle2, Download, ExternalLink, Eye, EyeOff, FileUp, Globe, KeyRound, Mail, Plus, PlugZap, Save, Search, ShieldCheck, Sheet, Trash2, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
@@ -113,6 +113,7 @@ export function SettingsClient() {
   const [teamText, setTeamText] = useState('')
 
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<'jira' | 'smartsheet' | null>(null)
   const [jiraResult, setJiraResult] = useState<Result>(null)
   const [ssResult, setSsResult] = useState<Result>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -135,7 +136,7 @@ export function SettingsClient() {
     window.history.replaceState(null, '', `#${tab}`)
   }
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const s = await fetchJson<Settings>('/api/settings')
       const hash = window.location.hash.replace(/^#/, '')
@@ -150,8 +151,13 @@ export function SettingsClient() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : (vi ? 'Không tải được cài đặt' : 'Failed to load settings'))
     }
-  }
-  useEffect(() => { load() }, [])
+  }, [vi])
+
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => { if (alive) void load() })
+    return () => { alive = false }
+  }, [load])
 
   const parsedTeam = useMemo(() => parseTeam(teamText), [teamText])
   const emails = parsedTeam.emails
@@ -227,16 +233,16 @@ export function SettingsClient() {
   }
 
   const remove = async (target: 'jira' | 'smartsheet') => {
-    const msg = target === 'jira'
-      ? (vi ? 'Xóa JIRA API token đã lưu? Ứng dụng sẽ không đọc được dữ liệu JIRA cho đến khi bạn nhập token mới.' : 'Remove the saved JIRA API token? The app cannot fetch JIRA data until you enter a new one.')
-      : (vi ? 'Xóa Smartsheet API token đã lưu?' : 'Remove the saved Smartsheet API token?')
-    if (!window.confirm(msg)) return
+    setBusy(`remove-${target}`)
     try {
       await fetchJson(`/api/settings?target=${target}`, { method: 'DELETE' })
+      setConfirmRemove(null)
       toast.success(vi ? 'Đã xóa token' : 'Token removed')
       await load()
     } catch {
       toast.error(vi ? 'Không xóa được token' : 'Failed to remove token')
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -264,6 +270,9 @@ export function SettingsClient() {
     if (p.smartsheetToken) setSsToken(p.smartsheetToken)
     if (p.sheets) setSheets(p.sheets)
     if (p.teamEmails) setTeamText(teamToText(p.teamEmails, p.teamProfiles ?? {}))
+    if (p.pinnedProjects?.length) {
+      toast.info(vi ? 'PINNED_PROJECTS chỉ áp dụng khi bấm "Lưu & Kiểm tra".' : 'PINNED_PROJECTS is only saved when clicking "Save & Test".')
+    }
   }
 
   if (!settings) return <LoadingState label={vi ? 'Đang tải cài đặt...' : 'Loading settings...'} />
@@ -283,8 +292,8 @@ export function SettingsClient() {
       <PageHeader
         title={vi ? 'Cài đặt' : 'Settings'}
         description={vi
-          ? 'Kết nối JIRA và Smartsheet, và khai báo đội ngũ Engineering Technology. Token được mã hóa trên máy cá nhân và không bao giờ gửi về trình duyệt. Mỗi mục lưu riêng.'
-          : 'Connect JIRA and Smartsheet and define the Engineering Technology team. Tokens are encrypted on this machine and never sent back to the browser. Each section saves on its own.'}
+          ? 'Kết nối JIRA, Smartsheet và khai báo đội ngũ Engineering Technology.'
+          : 'Connect JIRA, Smartsheet, and configure the Engineering Technology team.'}
         actions={
           <>
             <Button type="button" variant="outline" size="sm" onClick={exportTemplate} title={vi ? 'Tải file .env mẫu không gồm token để chia sẻ cho đồng nghiệp' : 'Download a token-free .env template to share with teammates'}>
@@ -385,9 +394,20 @@ export function SettingsClient() {
                   placeholder={settings.tokenLast4 ? `••••••••${settings.tokenLast4}` : (vi ? 'Dán API token vào đây' : 'Paste your API token here')} />
               </div>
               {(settings.source === 'db' || settings.source === 'memory') && (
-                <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => remove('jira')}>
-                  <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa JIRA token' : 'Remove JIRA token'}
-                </Button>
+                confirmRemove === 'jira' ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-jira'} onClick={() => remove('jira')}>
+                      {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
+                      {vi ? 'Hủy' : 'Cancel'}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('jira')}>
+                    <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
+                  </Button>
+                )
               )}
             </div>
             <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
@@ -426,9 +446,20 @@ export function SettingsClient() {
                   placeholder={ssConfigured && settings.smartsheetLast4 ? `••••••••${settings.smartsheetLast4}` : (vi ? 'Dán Smartsheet API token vào đây' : 'Paste your Smartsheet API token here')} />
               </div>
               {ssSaved && (
-                <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => remove('smartsheet')}>
-                  <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa Smartsheet token' : 'Remove Smartsheet token'}
-                </Button>
+                confirmRemove === 'smartsheet' ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-smartsheet'} onClick={() => remove('smartsheet')}>
+                      {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
+                      {vi ? 'Hủy' : 'Cancel'}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('smartsheet')}>
+                    <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
+                  </Button>
+                )
               )}
             </div>
             <a href="https://help.smartsheet.com/articles/2482389-generate-API-key" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
@@ -512,16 +543,13 @@ export function SettingsClient() {
       </form>
       )}
 
-      <div className="flex items-start gap-3 rounded-lg bg-card p-5 text-sm text-muted-foreground shadow-sm">
-        <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-        <div className="space-y-1">
-          <p className="font-medium text-foreground">{vi ? 'Bảo mật' : 'Security'}</p>
-          <p>
-            {vi
-              ? 'Token được mã hóa AES-256 trên máy cá nhân (.local-settings.json, nằm trong .gitignore) và không gửi về trình duyệt. Chỉ chạy trên máy cá nhân, không mở cổng ra mạng. Ứng dụng đọc dữ liệu từ JIRA và Smartsheet, và chỉ ghi lại khi bạn chủ động sửa issue, comment, đổi status hoặc bulk change trong Report.'
-              : 'Tokens are AES-256 encrypted on this machine (.local-settings.json, gitignored) and never sent back to the browser. Run only on a personal machine. The app reads from JIRA and Smartsheet and only writes back when you edit an issue, comment, change a status or run a bulk change in Report.'}
-          </p>
-        </div>
+      <div className="flex items-center gap-2.5 rounded-lg border bg-card/70 px-4 py-3 text-xs text-muted-foreground">
+        <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
+        <span>
+          {vi
+            ? 'Token mã hóa AES-256-GCM trong .local-settings.json (khóa tách riêng ở thư mục dữ liệu người dùng), không gửi về trình duyệt và chỉ chạy trên 127.0.0.1.'
+            : 'Tokens are AES-256-GCM encrypted in .local-settings.json (key stored separately in user app data), never sent to the browser, and bound strictly to 127.0.0.1.'}
+        </span>
       </div>
       <EnvImportModal
         open={importOpen}

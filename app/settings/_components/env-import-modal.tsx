@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, CheckCircle2, ClipboardPaste, FileUp, Loader2, PlugZap, ShieldCheck, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -57,8 +57,6 @@ export function EnvImportModal({
 
   const parsed = useMemo(() => parseEnvContent(rawText, lang), [rawText, lang])
 
-  if (!open) return null
-
   const resetAndClose = () => {
     setRawText('')
     setFileName(null)
@@ -66,6 +64,17 @@ export function EnvImportModal({
     if (fileRef.current) fileRef.current.value = ''
     onClose()
   }
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, saving, onClose])
+
+  if (!open) return null
 
   const readFile = (file: File) => {
     if (file.size > 512 * 1024) {
@@ -190,7 +199,7 @@ export function EnvImportModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs" onClick={resetAndClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm" onClick={resetAndClose}>
       <div
         className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-xl border bg-card shadow-2xl"
         onClick={(e) => e.stopPropagation()}
@@ -216,9 +225,11 @@ export function EnvImportModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
-          <div className="inline-flex rounded-lg bg-muted/70 p-1 text-xs">
+          <div role="tablist" aria-label={vi ? 'Phương thức nhập' : 'Import method'} className="inline-flex rounded-lg bg-muted/70 p-1 text-xs">
             <button
               type="button"
+              role="tab"
+              aria-selected={inputMode === 'file'}
               onClick={() => setInputMode('file')}
               className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors', inputMode === 'file' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
             >
@@ -227,6 +238,8 @@ export function EnvImportModal({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={inputMode === 'paste'}
               onClick={() => setInputMode('paste')}
               className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors', inputMode === 'paste' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
             >
@@ -237,6 +250,15 @@ export function EnvImportModal({
 
           {inputMode === 'file' ? (
             <div
+              role="button"
+              tabIndex={0}
+              aria-label={vi ? 'Chọn hoặc kéo thả file .env' : 'Select or drop .env file'}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  fileRef.current?.click()
+                }
+              }}
               onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
               onDragLeave={() => setDragging(false)}
               onDrop={(e) => {
@@ -247,7 +269,7 @@ export function EnvImportModal({
               }}
               onClick={() => fileRef.current?.click()}
               className={cn(
-                'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors',
+                'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 dragging ? 'border-primary bg-primary/10' : 'border-border bg-muted/20 hover:border-primary/60 hover:bg-muted/40',
               )}
             >

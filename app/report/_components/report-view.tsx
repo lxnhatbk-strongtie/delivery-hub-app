@@ -2,9 +2,12 @@
 
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { AlertOctagon, CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck, ExternalLink, Layers, PackageCheck, PlusCircle } from 'lucide-react'
+import { AlertOctagon, CalendarClock, Check, CheckCircle2, ChevronDown, ClipboardCheck, Copy, ExternalLink, Layers, PackageCheck, PanelRightOpen, PlusCircle } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { useLanguage, Lang } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
+import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { IssueRowData, IssueTable, MeBadge } from '@/components/issue-table'
 import { useMe } from '@/components/use-me'
 import { StagePipeline } from '@/components/stage-pipeline'
@@ -42,7 +45,8 @@ export type Report = {
 const REASON_TR_EN: Record<string, string> = { 'Bị chặn': 'Blocked', 'Ưu tiên Blocker': 'Blocker Priority', 'Quá hạn': 'Overdue' }
 
 function fmtAssignee(a: string, lang: Lang): string {
-  return lang === 'en' && a === 'Chưa giao' ? 'Unassigned' : a
+  if (!a || a === 'Chưa giao' || a === 'Unassigned') return lang === 'en' ? 'Unassigned' : 'Chưa giao'
+  return a
 }
 
 function projectLabel(keys: string[], names: Map<string, string>): string {
@@ -60,12 +64,26 @@ export function periodLabel(r: Pick<Report, 'period'>, lang: Lang): string {
   return `${vi ? 'Tuần' : 'Week'} ${isoWeek(p.start)} (${fmtVN(p.start)} – ${fmtVN(p.end)})`
 }
 
-function IssueRow({ i, baseUrl, meta, lang }: { i: ReportIssue; baseUrl: string; meta?: React.ReactNode; lang: Lang }) {
+function IssueRow({ i, baseUrl, meta, lang, onOpenDetail }: { i: ReportIssue; baseUrl: string; meta?: React.ReactNode; lang: Lang; onOpenDetail?: (key: string) => void }) {
   const me = useMe()
   const mine = !!me && i.assignee.trim().toLowerCase() === me.trim().toLowerCase()
+  const vi = lang === 'vi'
   return (
-    <li className={cn('flex flex-col gap-1 rounded-md px-3 py-2 text-sm sm:flex-row sm:items-center sm:gap-3', mine ? 'bg-primary/10' : 'bg-muted/50')}>
-      <IssueKeyLink baseUrl={baseUrl} issueKey={i.key} />
+    <li className={cn('group flex flex-col gap-1 rounded-md px-3 py-2 text-sm sm:flex-row sm:items-center sm:gap-3', mine ? 'bg-primary/10' : 'bg-muted/50')}>
+      <div className="flex shrink-0 items-center gap-1">
+        <IssueKeyLink baseUrl={baseUrl} issueKey={i.key} />
+        {onOpenDetail && (
+          <button
+            type="button"
+            onClick={() => onOpenDetail(i.key)}
+            title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
+            aria-label={vi ? `Xem chi tiết ${i.key}` : `View details ${i.key}`}
+            className="no-print rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+          >
+            <PanelRightOpen className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
       <span className="min-w-0 flex-1">{i.summary}</span>
       <span className="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {meta}
@@ -75,9 +93,46 @@ function IssueRow({ i, baseUrl, meta, lang }: { i: ReportIssue; baseUrl: string;
   )
 }
 
-function CollapsibleCard({ header, children, delay = 0 }: { header: React.ReactNode; children: React.ReactNode; delay?: number }) {
+function buildMarkdownSummary(r: Report, names: Map<string, string>, lang: Lang): string {
+  const vi = lang === 'vi'
+  const total = totalOf(r.stages)
+  const donePct = pctOf(r.stages.done, total)
+  const uatTotal = totalOf(r.uat.stages)
+  const lines: string[] = [
+    `### ${vi ? 'Báo cáo' : 'Report'} · ${periodLabel(r, lang)}`,
+    `**${vi ? 'Dự án' : 'Projects'}:** ${projectLabel(r.projects, names)}`,
+    `**${vi ? 'Tiến độ' : 'Progress'}:** ${r.stages.done}/${total} Done (${donePct}%)`,
+  ]
+  if (r.period.mode === 'release' && r.upcoming.length > 0) {
+    const rels = r.upcoming
+      .map((v) => `${v.project} ${v.name} (${v.releaseDate ? fmtVN(v.releaseDate) : (vi ? 'chưa có ngày' : 'no date')}${v.overdue ? (vi ? ' · quá hạn' : ' · overdue') : ''})`)
+      .join(', ')
+    lines.push(`**Release:** ${rels}`)
+  }
+  const stageLine = STAGES.filter((s) => r.stages[s.id] > 0)
+    .map((s) => `${s.label[lang]}: **${r.stages[s.id]}**`)
+    .join(' · ')
+  if (stageLine) lines.push(`**${vi ? 'Phân bổ' : 'Breakdown'}:** ${stageLine}`)
+  if (uatTotal > 0) {
+    lines.push(`**UAT:** ${r.uat.stages.done}/${uatTotal} Done (${pctOf(r.uat.stages.done, uatTotal)}%)`)
+  }
+  if (r.blockers.length > 0) {
+    lines.push('', `**${vi ? `Vướng mắc / Rủi ro (${r.blockers.length})` : `Blockers / Risks (${r.blockers.length})`}:**`)
+    for (const b of r.blockers.slice(0, 10)) {
+      const reasons = (b.reasons ?? []).map((rs) => (vi ? rs : (REASON_TR_EN[rs] ?? rs))).join(', ')
+      lines.push(`- \`${b.key}\` ${b.summary}${reasons ? ` _(${reasons})_` : ''}${b.dueDate ? ` · ${vi ? 'hạn' : 'due'} ${fmtVN(b.dueDate)}` : ''}`)
+    }
+    if (r.blockers.length > 10) lines.push(`- … (+${r.blockers.length - 10})`)
+  } else {
+    lines.push(`**${vi ? 'Vướng mắc / Rủi ro' : 'Blockers / Risks'}:** ${vi ? 'Không có' : 'None'}`)
+  }
+  return lines.join('\n')
+}
+
+function CollapsibleCard({ header, children, delay = 0, defaultOpen = true }: { header: React.ReactNode; children: React.ReactNode; delay?: number; defaultOpen?: boolean }) {
   const { lang } = useLanguage()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(defaultOpen)
+  const label = open ? (lang === 'vi' ? 'Thu gọn mục' : 'Collapse section') : (lang === 'vi' ? 'Mở rộng mục' : 'Expand section')
   return (
     <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay }} className="print-card rounded-lg bg-card p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -86,7 +141,8 @@ function CollapsibleCard({ header, children, delay = 0 }: { header: React.ReactN
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          title={open ? (lang === 'vi' ? 'Thu gọn' : 'Collapse') : (lang === 'vi' ? 'Mở rộng' : 'Expand')}
+          aria-label={label}
+          title={label}
           className="no-print shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', !open && '-rotate-90')} />
@@ -101,15 +157,17 @@ function CollapsibleCard({ header, children, delay = 0 }: { header: React.ReactN
   )
 }
 
-function Section({ icon: Icon, title, count, tone, children, delay }: { icon: typeof CheckCircle2; title: string; count: number; tone: string; children: React.ReactNode; delay: number }) {
+function Section({ icon: Icon, title, count, tone, children, delay, defaultOpen = true, emptyHint }: { icon: typeof CheckCircle2; title: string; count: number; tone: string; children: React.ReactNode; delay: number; defaultOpen?: boolean; emptyHint?: string }) {
   return (
     <CollapsibleCard
       delay={delay}
+      defaultOpen={defaultOpen}
       header={
-        <h2 className="flex items-center gap-2 font-display text-base font-semibold">
+        <h2 className="flex flex-wrap items-center gap-2 font-display text-base font-semibold">
           <span className={cn('rounded-md p-1.5', tone)}><Icon className="h-4 w-4" /></span>
           {title}
           <span className="ml-1 rounded-full bg-muted px-2 py-0.5 font-mono text-xs">{count}</span>
+          {count === 0 && emptyHint && <span className="text-xs font-normal text-emerald-600 dark:text-emerald-400">· {emptyHint}</span>}
         </h2>
       }
     >
@@ -175,12 +233,17 @@ function UatTracker({ r, lang, onIssueSaved }: { r: Report; lang: Lang; onIssueS
   return (
     <CollapsibleCard
       delay={0.08}
+      defaultOpen={total > 0}
       header={
         <h2 className="flex flex-wrap items-center gap-2 font-display text-base font-semibold">
           <span className="rounded-md bg-primary/10 p-1.5 text-primary"><ClipboardCheck className="h-4 w-4" /></span>
           {vi ? 'Theo dõi UAT' : 'UAT Tracking'}
           <span className="ml-1 rounded-full bg-muted px-2 py-0.5 font-mono text-xs">{total}</span>
-          <span className="text-xs font-normal text-muted-foreground">{vi ? 'Ticket có "UAT" trong tiêu đề' : 'Tickets with "UAT" in the summary'}</span>
+          <span className="text-xs font-normal text-muted-foreground">
+            {total === 0
+              ? (vi ? '· Không có ticket UAT' : '· No UAT tickets')
+              : (vi ? 'Ticket có "UAT" trong tiêu đề' : 'Tickets with "UAT" in the summary')}
+          </span>
         </h2>
       }
     >
@@ -206,10 +269,23 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
   const { lang } = useLanguage()
   const vi = lang === 'vi'
   const [picked, setPicked] = useState<{ id: string; stage: Stage } | null>(null)
+  const [blockerDetailKey, setBlockerDetailKey] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const active = picked?.id === r.generatedAt ? picked.stage : biggestStage(r.stages)
   const setActive = (stage: Stage) => setPicked({ id: r.generatedAt, stage })
   const total = totalOf(r.stages)
   const isRelease = r.period.mode === 'release'
+
+  const copySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(buildMarkdownSummary(r, names, lang))
+      setCopied(true)
+      toast.success(vi ? 'Đã sao chép tóm tắt Markdown (sẵn sàng dán vào Teams / Email).' : 'Markdown summary copied (ready to paste into Teams / Email).')
+      window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error(vi ? 'Không thể sao chép vào clipboard.' : 'Could not copy to clipboard.')
+    }
+  }
   const scopeQuery = (() => {
     const q = new URLSearchParams({ mode: r.period.mode })
     if (isRelease) (r.releases ?? []).forEach((x) => q.append('rel', `${x.project}::${x.version}`))
@@ -220,11 +296,24 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
   return (
     <div className="space-y-4">
       <div className="print-card rounded-lg bg-card p-5 shadow-sm">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
-          </p>
-          <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {vi ? 'Báo cáo' : 'Report'} · {periodLabel(r, lang)}
+            </p>
+            <h2 className="mt-1 font-display text-xl font-bold tracking-tight">{projectLabel(r.projects, names)}</h2>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={copySummary}
+            className="no-print h-8 gap-1.5 text-xs"
+            title={vi ? 'Sao chép tóm tắt dạng Markdown để gửi Teams / Slack / Email' : 'Copy Markdown summary for Teams / Slack / Email'}
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (vi ? 'Đã sao chép' : 'Copied') : (vi ? 'Copy tóm tắt' : 'Copy Summary')}
+          </Button>
         </div>
         <div className="no-print mt-2 flex flex-wrap gap-2">
           {r.projects.map((k) => (
@@ -298,21 +387,29 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
               {vi ? `Hiển thị ${r.lists[active]?.length ?? 0} / ${r.stages[active]} issue (ưu tiên cao nhất trước).` : `Showing ${r.lists[active]?.length ?? 0} of ${r.stages[active]} issues (highest priority first).`}
             </p>
           )}
-          <StageList stage={active} list={r.lists[active] ?? []} r={r} lang={lang} onIssueSaved={isRelease ? onIssueSaved : undefined} />
+          <StageList stage={active} list={r.lists[active] ?? []} r={r} lang={lang} onIssueSaved={onIssueSaved} />
         </div>
         <div className="hidden space-y-4 print:block">
           {STAGES.map((s) => (
             <div key={s.id}>
               <h3 className="mb-2 text-sm font-semibold">{s.label[lang]} ({r.stages[s.id]} · {pctOf(r.stages[s.id], total)}%)</h3>
-              <StageList stage={s.id} list={r.lists[s.id] ?? []} r={r} lang={lang} onIssueSaved={isRelease ? onIssueSaved : undefined} />
+              <StageList stage={s.id} list={r.lists[s.id] ?? []} r={r} lang={lang} onIssueSaved={onIssueSaved} />
             </div>
           ))}
         </div>
       </CollapsibleCard>
 
-      <UatTracker r={r} lang={lang} onIssueSaved={isRelease ? onIssueSaved : undefined} />
+      <UatTracker r={r} lang={lang} onIssueSaved={onIssueSaved} />
 
-      <Section icon={AlertOctagon} title={vi ? 'Vướng mắc / Rủi ro' : 'Blockers / Risks'} count={r.blockers.length} tone="bg-destructive/10 text-destructive" delay={0.1}>
+      <Section
+        icon={AlertOctagon}
+        title={vi ? 'Vướng mắc / Rủi ro' : 'Blockers / Risks'}
+        count={r.blockers.length}
+        tone="bg-destructive/10 text-destructive"
+        delay={0.1}
+        defaultOpen={r.blockers.length > 0}
+        emptyHint={vi ? 'Không có vướng mắc' : 'All clear'}
+      >
         {r.blockers.length === 0 ? (
           <Empty text={vi ? 'Không có issue bị chặn hoặc quá hạn.' : 'No blocked or overdue issues.'} />
         ) : (
@@ -323,6 +420,7 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
                 i={i}
                 lang={lang}
                 baseUrl={r.baseUrl}
+                onOpenDetail={setBlockerDetailKey}
                 meta={
                   <>
                     {(i.reasons ?? []).map((reason) => (
@@ -336,6 +434,8 @@ export function ReportView({ report: r, names, onIssueSaved }: { report: Report;
           </ul>
         )}
       </Section>
+
+      <IssueDetailDrawer issueKey={blockerDetailKey} onClose={() => setBlockerDetailKey(null)} lang={lang} />
 
       {r.released.length > 0 && (
         <Section icon={PackageCheck} title={vi ? 'Đã phát hành trong kỳ' : 'Released in Period'} count={r.released.length} tone="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" delay={0.2}>

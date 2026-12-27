@@ -29,7 +29,40 @@ const state = globalThis as typeof globalThis & {
 };
 
 const STORE_FILE = path.join(process.cwd(), '.local-settings.json');
+const KEY_HEX_RE = /^[0-9a-f]{64}$/i;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const STRICT_JIRA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:atlassian\.net|jira\.com)$/i;
+
 function isDiskEnabled() { return process.env.JIRA_LOCAL_NO_DISK !== '1'; }
+
+function keyFilePath(): string {
+  const baseDir = process.platform === 'win32'
+    ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'))
+    : (process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
+  return path.join(baseDir, 'delivery-hub', 'master.key');
+}
+
+function readPrivateKeyFile(): Buffer | null {
+  try {
+    const p = keyFilePath();
+    if (!fs.existsSync(p)) return null;
+    const raw = fs.readFileSync(p, 'utf8').trim();
+    if (KEY_HEX_RE.test(raw)) return Buffer.from(raw, 'hex');
+  } catch {
+    // ignore read error
+  }
+  return null;
+}
+
+function writePrivateKeyFile(key: Buffer): void {
+  try {
+    const p = keyFilePath();
+    fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(p, key.toString('hex'), { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // ignore key write error in restricted environments
+  }
+}
 
 function loadDisk(): DiskFile {
   if (!isDiskEnabled()) return {};
@@ -45,26 +78,40 @@ function ensureLoaded() {
   if (state.jiraLocalDiskLoaded || !isDiskEnabled()) return;
   state.jiraLocalDiskLoaded = true;
   const d = loadDisk();
-  if (d.keyHex && /^[0-9a-f]{64}$/i.test(d.keyHex)) {
+  const privateKey = readPrivateKeyFile();
+  let migratedLegacyKey = false;
+  if (privateKey) {
+    state.jiraLocalEncryptionKey = privateKey;
+  } else if (d.keyHex && KEY_HEX_RE.test(d.keyHex)) {
+    // One-time migration: move legacy co-located keyHex to user-private master.key file.
     state.jiraLocalEncryptionKey = Buffer.from(d.keyHex, 'hex');
+    writePrivateKeyFile(state.jiraLocalEncryptionKey);
+    migratedLegacyKey = true;
   }
   const m = state.jiraLocalSettings ??= new Map<string, StoredSettings>();
   for (const [k, v] of Object.entries(d.owners ?? {})) {
+    if (FORBIDDEN_KEYS.has(k) || !v || typeof v !== 'object') continue;
     if (!m.has(k)) {
       m.set(k, { ...v, updatedAt: new Date(v.updatedAt || Date.now()) });
     }
   }
+  if (migratedLegacyKey) flushDisk();
 }
 
 function flushDisk() {
   if (!isDiskEnabled()) return;
   try {
-    const keyHex = localEncryptionKey().toString('hex');
-    const owners: NonNullable<DiskFile['owners']> = {};
+    // Ensure key exists in separate private file — NEVER write keyHex into .local-settings.json.
+    localEncryptionKey();
+    const owners: Record<string, Omit<StoredSettings, 'updatedAt'> & { updatedAt: string }> = Object.create(null);
     for (const [k, v] of (state.jiraLocalSettings ?? new Map()).entries()) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
       owners[k] = { ...v, updatedAt: v.updatedAt.toISOString() };
     }
-    fs.writeFileSync(STORE_FILE, JSON.stringify({ keyHex, owners }, null, 2), 'utf8');
+    const payload = JSON.stringify({ owners }, null, 2);
+    const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpFile, payload, { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpFile, STORE_FILE);
   } catch {
     // ignore disk errors
   }
@@ -74,9 +121,17 @@ export function isLocalMode() { return process.env.JIRA_LOCAL_MODE === 'true'; }
 export function localEncryptionKey() {
   ensureLoaded();
   if (!state.jiraLocalEncryptionKey) {
-    state.jiraLocalEncryptionKey = isDiskEnabled()
-      ? crypto.createHash('sha256').update(`delivery-hub-local:${os.hostname()}:${os.userInfo().username}`).digest()
-      : crypto.randomBytes(32);
+    if (isDiskEnabled()) {
+      const existing = readPrivateKeyFile();
+      if (existing) {
+        state.jiraLocalEncryptionKey = existing;
+      } else {
+        state.jiraLocalEncryptionKey = crypto.randomBytes(32);
+        writePrivateKeyFile(state.jiraLocalEncryptionKey);
+      }
+    } else {
+      state.jiraLocalEncryptionKey = crypto.randomBytes(32);
+    }
   }
   return state.jiraLocalEncryptionKey;
 }
@@ -99,6 +154,21 @@ export type EnvDefaultSettings = {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SHEET_ID_RE = /^\d{6,20}$/;
+const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}$/;
+
+function sanitizeEnvBaseUrl(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || u.search || u.hash) return '';
+    if (u.pathname !== '/' && u.pathname !== '') return '';
+    if (!STRICT_JIRA_HOST_RE.test(u.hostname)) return '';
+    return `https://${u.hostname.toLowerCase()}`;
+  } catch {
+    return '';
+  }
+}
 
 function parseEnvSheets(raw?: string): { sheets: ExtraSheet[]; sheetApps: FeedbackApp[] } {
   const trimmed = (raw ?? '').trim();
@@ -182,14 +252,15 @@ export function envDefaultSettings(): EnvDefaultSettings {
   if (isLocalMode() && !isDiskEnabled()) {
     return { jiraEmail: '', baseUrl: '', pinnedProjects: [], sheets: [], sheetApps: [], teamEmails: [], teamProfiles: {} };
   }
-  const jiraEmail = (process.env.JIRA_EMAIL ?? '').trim();
-  const baseUrl = (process.env.JIRA_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  const rawEmail = (process.env.JIRA_EMAIL ?? '').trim();
+  const jiraEmail = EMAIL_RE.test(rawEmail) ? rawEmail : '';
+  const baseUrl = sanitizeEnvBaseUrl(process.env.JIRA_BASE_URL);
   const pinnedProjects = Array.from(
     new Set(
       (process.env.PINNED_PROJECTS ?? '')
         .split(/[\s,;]+/)
         .map((k) => k.trim().toUpperCase())
-        .filter(Boolean),
+        .filter((k) => PROJECT_KEY_RE.test(k)),
     ),
   ).slice(0, 100);
   const { sheets, sheetApps } = parseEnvSheets(process.env.SMARTSHEET_SHEETS);
@@ -197,11 +268,15 @@ export function envDefaultSettings(): EnvDefaultSettings {
   return { jiraEmail, baseUrl, pinnedProjects, sheets, sheetApps, teamEmails, teamProfiles };
 }
 export async function readSettings(ownerKey: string): Promise<StoredSettings | null> {
-  if (isLocalMode()) return memory().get(ownerKey) ?? null;
+  if (isLocalMode()) {
+    if (FORBIDDEN_KEYS.has(ownerKey)) return null;
+    return memory().get(ownerKey) ?? null;
+  }
   throw new Error('Hãy khởi động bản local bằng yarn dev.');
 }
 export async function writeSettings(ownerKey: string, data: SettingsData) {
   if (isLocalMode()) {
+    if (FORBIDDEN_KEYS.has(ownerKey)) throw new Error('Owner key không hợp lệ.');
     memory().set(ownerKey, { tokenEncrypted: null, tokenLast4: null, ...memory().get(ownerKey), ...data, updatedAt: new Date() });
     flushDisk();
     return;
@@ -210,6 +285,7 @@ export async function writeSettings(ownerKey: string, data: SettingsData) {
 }
 export async function removeSettingsToken(ownerKey: string, target: 'jira' | 'smartsheet' = 'jira') {
   if (isLocalMode()) {
+    if (FORBIDDEN_KEYS.has(ownerKey)) return;
     const row = memory().get(ownerKey);
     if (row) {
       memory().set(ownerKey, { ...row, ...(target === 'smartsheet' ? { smartsheetTokenEncrypted: null, smartsheetTokenLast4: null } : { tokenEncrypted: null, tokenLast4: null }), updatedAt: new Date() });

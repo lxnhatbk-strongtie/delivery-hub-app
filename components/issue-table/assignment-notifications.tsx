@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, BellRing, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { issueUrl } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 
 export function AssignmentNotifications({ vi, baseUrl }: { vi: boolean; baseUrl: string }) {
@@ -30,14 +31,15 @@ export function AssignmentNotifications({ vi, baseUrl }: { vi: boolean; baseUrl:
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
         if (!alive) return
         for (const issue of data.issues ?? []) {
-          if (initialized.current && !seen.current.has(issue.key) && Notification.permission === 'granted') {
+          if (initialized.current && !seen.current.has(issue.key) && 'Notification' in window && Notification.permission === 'granted') {
             const notification = new Notification(vi ? 'Issue mới được giao cho bạn' : 'New issue assigned to you', {
               body: `${issue.key} · ${issue.summary}`,
               tag: `jira-assignment-${issue.key}`,
             })
             notification.onclick = () => {
               window.focus()
-              window.open(`${baseUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(issue.key)}`, '_blank', 'noopener,noreferrer')
+              const url = issueUrl(baseUrl, issue.key)
+              if (url !== '#') window.open(url, '_blank', 'noopener,noreferrer')
               notification.close()
             }
           }

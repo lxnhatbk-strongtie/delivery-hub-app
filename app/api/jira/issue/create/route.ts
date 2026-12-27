@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { clearCacheFor, errorResponse, getJiraConfig, getVersions, jiraFetch, listProjectAssignees } from '@/lib/jira'
+import { clearCacheFor, errorResponse, getJiraConfig, getVersions, isValidProjectKey, jiraFetch, listProjectAssignees } from '@/lib/jira'
 
 export const dynamic = 'force-dynamic'
 
 function textToAdf(text: string) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const lines = text.replace(/\r\n/g, '\n').split('\n').slice(0, 500)
   const content = lines.map((line) => ({
     type: 'paragraph',
     content: line.trim() ? [{ type: 'text', text: line }] : [],
@@ -12,10 +12,12 @@ function textToAdf(text: string) {
   return { type: 'doc', version: 1, content: content.length ? content : [{ type: 'paragraph', content: [] }] }
 }
 
+const optStr = (v: unknown, max = 255) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
 export async function GET(req: NextRequest) {
   try {
     const project = (req.nextUrl.searchParams.get('project') ?? '').trim().toUpperCase()
-    if (!project) return NextResponse.json({ error: 'Thiếu project key.' }, { status: 400 })
+    if (!isValidProjectKey(project)) return NextResponse.json({ error: 'Project key không hợp lệ.' }, { status: 400 })
     const cfg = await getJiraConfig()
     const [meta, prios, versions, assignees] = await Promise.all([
       jiraFetch<{ projects?: { issuetypes?: { id: string; name: string; subtask?: boolean }[] }[] }>(
@@ -42,31 +44,30 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as {
-      projectKey?: string
-      summary?: string
-      description?: string
-      issueType?: string
-      priority?: string
-      fixVersion?: string
-      assigneeAccountId?: string
-    } | null
-    const projectKey = String(body?.projectKey ?? '').trim().toUpperCase()
-    const summary = String(body?.summary ?? '').trim()
-    if (!projectKey || !summary) {
-      return NextResponse.json({ error: 'Vui lòng nhập Project và Summary.' }, { status: 400 })
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Dữ liệu không hợp lệ.' }, { status: 400 })
+    }
+    const projectKey = optStr(body.projectKey, 40).toUpperCase()
+    const summary = optStr(body.summary, 255)
+    if (!isValidProjectKey(projectKey) || !summary) {
+      return NextResponse.json({ error: 'Vui lòng nhập Project hợp lệ và Summary.' }, { status: 400 })
     }
 
     const cfg = await getJiraConfig()
     const fields: Record<string, unknown> = {
       project: { key: projectKey },
       summary,
-      issuetype: { name: String(body?.issueType || 'Task').trim() },
+      issuetype: { name: optStr(body.issueType, 80) || 'Task' },
     }
-    if (body?.description?.trim()) fields.description = textToAdf(body.description.trim())
-    if (body?.priority?.trim()) fields.priority = { name: body.priority.trim() }
-    if (body?.fixVersion?.trim()) fields.fixVersions = [{ name: body.fixVersion.trim() }]
-    if (body?.assigneeAccountId?.trim()) fields.assignee = { accountId: body.assigneeAccountId.trim() }
+    const description = optStr(body.description, 32_000)
+    const priority = optStr(body.priority, 80)
+    const fixVersion = optStr(body.fixVersion, 120)
+    const assigneeAccountId = optStr(body.assigneeAccountId, 128)
+    if (description) fields.description = textToAdf(description)
+    if (priority) fields.priority = { name: priority }
+    if (fixVersion) fields.fixVersions = [{ name: fixVersion }]
+    if (assigneeAccountId) fields.assignee = { accountId: assigneeAccountId }
 
     const created = await jiraFetch<{ id: string; key: string }>(cfg, '/rest/api/3/issue', {
       method: 'POST',

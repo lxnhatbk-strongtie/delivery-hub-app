@@ -1,6 +1,6 @@
 export type FeedbackStatus = 'open' | 'in_dev' | 'done'
 
-export type FeedbackApp = { id: string; name: string; code: string; sheetId: number; url: string; writeStatus: Record<FeedbackStatus, string> }
+export type FeedbackApp = { id: string; name: string; code: string; sheetId: string; url: string; writeStatus: Record<FeedbackStatus, string> }
 
 export const FEEDBACK_STATUSES: { id: FeedbackStatus; label: { vi: string; en: string }; bar: string; text: string; soft: string }[] = [
   { id: 'open', label: { vi: 'Open', en: 'Open' }, bar: 'bg-slate-400', text: 'text-slate-600 dark:text-slate-300', soft: 'bg-slate-500/10 text-slate-600 dark:text-slate-300' },
@@ -24,18 +24,28 @@ export function makeFeedbackApp(input: {
   url?: string
   writeStatus?: Partial<Record<FeedbackStatus, string>>
 }): FeedbackApp {
-  const sheetIdNum = Number(input.sheetId)
-  const name = String(input.name ?? '').trim() || `Sheet ${sheetIdNum}`
+  const sheetId = String(input.sheetId).trim()
+  const name = String(input.name ?? '').trim() || `Sheet ${sheetId}`
   const code =
     String(input.code ?? '').trim().toUpperCase() ||
     name.split(/\s+/).map((w) => w[0]).join('').slice(0, 4).toUpperCase() ||
     'SS'
+  const rawUrl = String(input.url ?? '').trim()
+  let safeUrl = ''
+  if (rawUrl) {
+    try {
+      const u = new URL(rawUrl)
+      if (u.protocol === 'https:' || u.protocol === 'http:') safeUrl = u.toString()
+    } catch {
+      safeUrl = ''
+    }
+  }
   return {
-    id: String(input.id ?? '').trim() || `ss-${sheetIdNum}`,
+    id: String(input.id ?? '').trim() || `ss-${sheetId}`,
     name,
     code,
-    sheetId: sheetIdNum,
-    url: String(input.url ?? '').trim(),
+    sheetId,
+    url: safeUrl,
     writeStatus: {
       open: input.writeStatus?.open || DEFAULT_WRITE_STATUS.open,
       in_dev: input.writeStatus?.in_dev || DEFAULT_WRITE_STATUS.in_dev,

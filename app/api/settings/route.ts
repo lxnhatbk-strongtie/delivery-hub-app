@@ -1,8 +1,17 @@
 import { NextResponse } from 'next/server';
 import { readSettings, writeSettings, removeSettingsToken, envToken, envSmartsheetToken, envDefaultSettings, isLocalMode, ExtraSheet } from '@/lib/settings-store';
-import { clearCacheFor, encrypt, errorResponse, getOwnerKey, normalizeBaseUrl } from '@/lib/jira';
+import { clearCacheFor, encrypt, errorResponse, getOwnerKey, isValidProjectKey, normalizeBaseUrl } from '@/lib/jira';
+import { clearSmartsheetCacheFor } from '@/lib/smartsheet';
 
 export const dynamic = 'force-dynamic';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function safeLast4(token?: string | null): string | null {
+  if (!token || token.length < 12) return null;
+  return token.slice(-4);
+}
 
 export async function GET() {
   try {
@@ -19,10 +28,10 @@ export async function GET() {
       localMode: isLocalMode(),
       jiraEmail: row?.jiraEmail || envDefaults.jiraEmail,
       baseUrl: row?.baseUrl || envDefaults.baseUrl,
-      tokenLast4: row?.tokenLast4 ?? (jiraEnvToken ? jiraEnvToken.slice(-4) : null),
+      tokenLast4: row?.tokenLast4 ?? safeLast4(jiraEnvToken),
       pinnedProjects: row?.pinnedProjects ?? envDefaults.pinnedProjects,
       smartsheetSource: row?.smartsheetTokenEncrypted ? 'saved' : hasEnvSsToken ? 'env' : 'none',
-      smartsheetLast4: row?.smartsheetTokenLast4 ?? (ssEnvToken ? ssEnvToken.slice(-4) : null),
+      smartsheetLast4: row?.smartsheetTokenLast4 ?? safeLast4(ssEnvToken),
       sheets: row?.sheets ?? envDefaults.sheets,
       teamEmails: row?.teamEmails ?? envDefaults.teamEmails,
       teamProfiles: row?.teamProfiles ?? envDefaults.teamProfiles,
@@ -36,35 +45,58 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const ownerKey = await getOwnerKey();
-    const body = (await req.json().catch(() => ({}))) as { jiraEmail?: string; baseUrl?: string; apiToken?: string; pinnedProjects?: string[]; smartsheetToken?: string; sheets?: { sheetId?: string; name?: string }[]; teamEmails?: string[]; teamProfiles?: Record<string, { title?: string; location?: string }> };
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'Dữ liệu không hợp lệ.' }, { status: 400 });
+    }
     const existing = await readSettings(ownerKey);
     const envDefaults = envDefaultSettings();
 
-    const updatingJira = body?.jiraEmail !== undefined || body?.baseUrl !== undefined || body?.apiToken !== undefined;
-    const rawJiraEmail = (body?.jiraEmail ?? existing?.jiraEmail ?? envDefaults.jiraEmail).trim();
+    const updatingJira = body.jiraEmail !== undefined || body.baseUrl !== undefined || body.apiToken !== undefined;
+    if (body.jiraEmail !== undefined && typeof body.jiraEmail !== 'string') {
+      return NextResponse.json({ error: 'Email không hợp lệ.' }, { status: 400 });
+    }
+    if (body.baseUrl !== undefined && typeof body.baseUrl !== 'string') {
+      return NextResponse.json({ error: 'JIRA URL không hợp lệ.' }, { status: 400 });
+    }
+    if (body.apiToken !== undefined && typeof body.apiToken !== 'string') {
+      return NextResponse.json({ error: 'API token không hợp lệ.' }, { status: 400 });
+    }
+    if (body.smartsheetToken !== undefined && typeof body.smartsheetToken !== 'string') {
+      return NextResponse.json({ error: 'Smartsheet token không hợp lệ.' }, { status: 400 });
+    }
+
+    const rawJiraEmail = (typeof body.jiraEmail === 'string' ? body.jiraEmail : existing?.jiraEmail ?? envDefaults.jiraEmail).trim();
     if (updatingJira || rawJiraEmail) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawJiraEmail)) {
+      if (!EMAIL_RE.test(rawJiraEmail)) {
         return NextResponse.json({ error: 'Email không hợp lệ.' }, { status: 400 });
       }
     }
-    const rawBaseUrl = (body?.baseUrl ?? existing?.baseUrl ?? envDefaults.baseUrl).trim();
+    const rawBaseUrl = (typeof body.baseUrl === 'string' ? body.baseUrl : existing?.baseUrl ?? envDefaults.baseUrl).trim();
     const normalizedBaseUrl = rawBaseUrl ? normalizeBaseUrl(rawBaseUrl) : '';
     if ((updatingJira || rawBaseUrl) && !normalizedBaseUrl) {
       return NextResponse.json({ error: 'JIRA URL phải có dạng https://<tên>.atlassian.net' }, { status: 400 });
     }
     const jiraEmail = rawJiraEmail;
     const baseUrl = normalizedBaseUrl ?? '';
-    const token = (body?.apiToken ?? '').trim();
-    const pinned = Array.isArray(body?.pinnedProjects)
-      ? Array.from(new Set(body.pinnedProjects.map((k: string) => String(k ?? '').trim().toUpperCase()).filter(Boolean))).slice(0, 100)
+    const token = typeof body.apiToken === 'string' ? body.apiToken.trim() : '';
+
+    const pinned = Array.isArray(body.pinnedProjects)
+      ? Array.from(
+          new Set(
+            body.pinnedProjects
+              .map((k: unknown) => String(k ?? '').trim().toUpperCase())
+              .filter((k) => isValidProjectKey(k)),
+          ),
+        ).slice(0, 100)
       : existing?.pinnedProjects ?? envDefaults.pinnedProjects;
 
-    const ssToken = (body?.smartsheetToken ?? '').trim();
+    const ssToken = typeof body.smartsheetToken === 'string' ? body.smartsheetToken.trim() : '';
     let sheets: ExtraSheet[] | undefined;
-    if (Array.isArray(body?.sheets)) {
+    if (Array.isArray(body.sheets)) {
       const seen = new Set<string>();
       sheets = [];
-      for (const s of body.sheets) {
+      for (const s of body.sheets as { sheetId?: unknown; name?: unknown }[]) {
         const sheetId = String(s?.sheetId ?? '').trim();
         if (!sheetId) continue;
         if (!/^\d{6,20}$/.test(sheetId)) return NextResponse.json({ error: `Smartsheet page ID "${sheetId}" không hợp lệ (chỉ gồm chữ số).` }, { status: 400 });
@@ -75,35 +107,42 @@ export async function PUT(req: Request) {
       sheets = sheets.slice(0, 40);
     }
     let teamEmails: string[] | undefined;
-    if (Array.isArray(body?.teamEmails)) {
+    if (Array.isArray(body.teamEmails)) {
       teamEmails = Array.from(new Set(body.teamEmails.map((e) => String(e ?? '').trim().toLowerCase()).filter(Boolean)));
-      const badEmail = teamEmails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+      const badEmail = teamEmails.find((e) => !EMAIL_RE.test(e));
       if (badEmail) return NextResponse.json({ error: `Email "${badEmail}" không hợp lệ.` }, { status: 400 });
       teamEmails = teamEmails.slice(0, 200);
     }
     let teamProfiles: Record<string, { title?: string; location?: string }> | undefined;
-    if (body?.teamProfiles && typeof body.teamProfiles === 'object') {
+    if (body.teamProfiles && typeof body.teamProfiles === 'object' && !Array.isArray(body.teamProfiles)) {
       teamProfiles = {};
-      for (const [k, v] of Object.entries(body.teamProfiles)) {
+      let count = 0;
+      for (const [k, v] of Object.entries(body.teamProfiles as Record<string, { title?: unknown; location?: unknown }>)) {
+        if (count >= 200) break;
         const email = k.trim().toLowerCase();
-        const title = String(v?.title ?? '').trim().slice(0, 80);
-        const location = String(v?.location ?? '').trim().slice(0, 40);
-        if (email && (title || location)) teamProfiles[email] = { ...(title ? { title } : {}), ...(location ? { location } : {}) };
+        if (!email || FORBIDDEN_KEYS.has(email) || !EMAIL_RE.test(email) || !v || typeof v !== 'object') continue;
+        const title = String(v.title ?? '').trim().slice(0, 80);
+        const location = String(v.location ?? '').trim().slice(0, 40);
+        if (title || location) {
+          teamProfiles[email] = { ...(title ? { title } : {}), ...(location ? { location } : {}) };
+          count++;
+        }
       }
     }
 
     const data = {
-      ...(ssToken ? { smartsheetTokenEncrypted: encrypt(ssToken), smartsheetTokenLast4: ssToken.slice(-4) } : {}),
+      ...(ssToken ? { smartsheetTokenEncrypted: encrypt(ssToken), smartsheetTokenLast4: safeLast4(ssToken) } : {}),
       ...(sheets ? { sheets } : {}),
       ...(teamEmails ? { teamEmails } : {}),
       ...(teamProfiles ? { teamProfiles } : {}),
       jiraEmail,
       baseUrl,
       pinnedProjects: pinned,
-      ...(token ? { tokenEncrypted: encrypt(token), tokenLast4: token.slice(-4) } : {}),
+      ...(token ? { tokenEncrypted: encrypt(token), tokenLast4: safeLast4(token) } : {}),
     };
     await writeSettings(ownerKey, data);
     clearCacheFor(ownerKey);
+    clearSmartsheetCacheFor(ownerKey);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);
@@ -116,6 +155,7 @@ export async function DELETE(req: Request) {
     const target = new URL(req.url).searchParams.get('target') === 'smartsheet' ? 'smartsheet' : 'jira';
     await removeSettingsToken(ownerKey, target);
     clearCacheFor(ownerKey);
+    clearSmartsheetCacheFor(ownerKey);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

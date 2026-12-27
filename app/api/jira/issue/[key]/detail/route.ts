@@ -49,7 +49,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
     const comments = rawComments.map((c) => {
       const props: any[] = Array.isArray(c.properties) ? c.properties : []
       const reactionProp = props.find((p) => p?.key === 'delivery-hub-reactions')?.value
-      const reactions = reactionProp && typeof reactionProp === 'object' && !Array.isArray(reactionProp) ? reactionProp : {}
+      const reactions: Record<string, { id: string; name: string }[]> = {}
+      if (reactionProp && typeof reactionProp === 'object' && !Array.isArray(reactionProp)) {
+        for (const [emoji, list] of Object.entries(reactionProp as Record<string, unknown>)) {
+          if (!Array.isArray(list)) continue
+          const users = list
+            .filter((u): u is { id: unknown; name?: unknown } => !!u && typeof u === 'object' && 'id' in u)
+            .map((u) => ({ id: String(u.id ?? '').trim(), name: String(u.name ?? '').trim() || 'User' }))
+            .filter((u) => u.id)
+          if (users.length > 0) reactions[emoji] = users
+        }
+      }
       return {
         id: String(c.id ?? ''),
         author: String(c.author?.displayName ?? 'Unknown'),

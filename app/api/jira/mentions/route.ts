@@ -65,7 +65,7 @@ export async function GET() {
         cfg,
         `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=100&expand=renderedBody`,
         { cacheable: false },
-      );
+      ).catch(() => ({ comments: [] as MentionComment[] }));
 
       return (comments.comments ?? [])
         .filter((comment) => {

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { clearCacheFor, errorResponse, getJiraConfig, getVersions, jiraFetch, listProjects, mapLimit, searchIssues, JiraIssue } from '@/lib/jira';
+import { clearCacheFor, errorResponse, escapeJqlString, getJiraConfig, getVersions, jiraFetch, listProjects, mapLimit, searchIssues, JiraIssue } from '@/lib/jira';
 import { classifyStage } from '@/lib/stages';
 import { todayVN } from '@/lib/week';
 
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
     const withUser = found.filter((f) => f.user);
     let issues: JiraIssue[] = [];
     if (withUser.length) {
-      const ids = withUser.map((f) => `"${String(f.user.accountId).replace(/"/g, '')}"`).join(',');
+      const ids = withUser.map((f) => `"${escapeJqlString(String(f.user.accountId))}"`).join(',');
       issues = await searchIssues(cfg, `assignee in (${ids}) AND (resolution = Unresolved OR resolved >= -30d) ORDER BY updated DESC`, 1000).catch(() => [] as JiraIssue[]);
     }
     const leadByKey = new Map((await listProjects(cfg).catch(() => [])).map((p) => [p.key, p.lead]));

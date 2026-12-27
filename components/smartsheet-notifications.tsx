@@ -8,6 +8,7 @@ import { useLanguage } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
 import { type FeedbackStatus } from '@/lib/feedback-apps'
+import { safeHttpUrl } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { daysBetween, todayVN } from '@/lib/week'
 
@@ -106,8 +107,15 @@ export function SmartsheetNotifications() {
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open])
 
   const visibleItems = useMemo(
@@ -165,7 +173,7 @@ export function SmartsheetNotifications() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
+        <div role="dialog" aria-label={label} className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
           <div className="border-b px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-semibold">{vi ? 'Thông báo Smartsheet' : 'Smartsheet notifications'}</div>
@@ -211,7 +219,7 @@ export function SmartsheetNotifications() {
             ) : !configured ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                 <p>{vi ? 'Chưa cấu hình Smartsheet token.' : 'Smartsheet token is not configured.'}</p>
-                <Link href="/settings" onClick={() => setOpen(false)} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
+                <Link href="/settings#smartsheet" onClick={() => setOpen(false)} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
                   {vi ? 'Mở trang Cài đặt' : 'Open Settings'}
                 </Link>
               </div>
@@ -223,22 +231,14 @@ export function SmartsheetNotifications() {
               </div>
             ) : visibleItems.map((item) => {
               const isUnread = seenReady && !seen.has(seenId(item))
-              const href = item.link || '/feedback'
-              const isExternal = /^https?:\/\//i.test(href)
+              const safeExternal = safeHttpUrl(item.link)
               const country = item.country && item.country !== '---' ? item.country : ''
               const appCode = item.appCode || item.app
               const headerTitle = [appCode, country, item.title].filter(Boolean).join(' ')
               const detail = item.notes.trim()
               const elapsed = relativeDate(item.date, vi)
-              return (
-                <a
-                  key={seenId(item)}
-                  href={href}
-                  target={isExternal ? '_blank' : undefined}
-                  rel={isExternal ? 'noopener noreferrer' : undefined}
-                  onClick={() => { markRead([item]); setOpen(false) }}
-                  className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
-                >
+              const inner = (
+                <>
                   <div className={`mt-1 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-emerald-500' : 'bg-transparent'}`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
@@ -253,7 +253,7 @@ export function SmartsheetNotifications() {
                         )}
                         <span className="min-w-0 truncate">{item.title || item.id}</span>
                       </div>
-                      <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      {safeExternal && <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                     </div>
                     {detail && (
                       <div className="mt-1 line-clamp-3 text-xs text-muted-foreground">
@@ -272,7 +272,31 @@ export function SmartsheetNotifications() {
                       </div>
                     )}
                   </div>
-                </a>
+                </>
+              )
+              if (safeExternal) {
+                return (
+                  <a
+                    key={seenId(item)}
+                    href={safeExternal}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => { markRead([item]); setOpen(false) }}
+                    className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
+                  >
+                    {inner}
+                  </a>
+                )
+              }
+              return (
+                <Link
+                  key={seenId(item)}
+                  href="/feedback"
+                  onClick={() => { markRead([item]); setOpen(false) }}
+                  className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
+                >
+                  {inner}
+                </Link>
               )
             })}
           </div>

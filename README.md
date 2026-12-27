@@ -41,7 +41,7 @@ TEAM_MEMBERS=member1@company.com | Senior Engineer | HCMC;member2@company.com
 
 > **Lưu ý:**
 > - Khi khởi động, ứng dụng sẽ tự động đọc toàn bộ cấu hình từ `.env.local` và nạp vào trang **Cài đặt** (`/settings`).
-> - Nếu bạn chỉnh sửa và bấm **Lưu** trên trang **Cài đặt**, giá trị mới sẽ được lưu vào `.local-settings.json` và được ưu tiên hơn `.env.local`.
+> - Nếu bạn chỉnh sửa và bấm **Lưu** trên trang **Cài đặt**, token sẽ được mã hóa AES-256-GCM vào `.local-settings.json` (khóa giải mã được tách riêng lưu ở thư mục dữ liệu người dùng, không lưu chung trong `.local-settings.json`) và được ưu tiên hơn `.env.local`.
 > - Nếu cập nhật lại `.env.local`, hãy khởi động lại server (`npm run dev`) để áp dụng.
 > - **Không commit** `.env.local` hoặc `.local-settings.json` lên Git.
 
@@ -53,4 +53,11 @@ TEAM_MEMBERS=member1@company.com | Senior Engineer | HCMC;member2@company.com
   ```
   Sau đó mở trình duyệt tại `http://localhost:3000`.
 
-Xem thêm hướng dẫn chi tiết về tính năng, API và xử lý lỗi trong [README_LOCAL.md](./README_LOCAL.md).
+### 5. Kiểm tra chất lượng & bảo mật
+```powershell
+npm run test:local
+npm run test:security
+npx tsc --noEmit
+```
+
+Xem thêm hướng dẫn chi tiết về tính năng, bảo mật API và xử lý lỗi trong [README_LOCAL.md](./README_LOCAL.md).

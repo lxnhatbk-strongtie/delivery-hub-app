@@ -70,7 +70,6 @@ declare global {
 
 const KIT_BASE = '/abacus-viz';
 const ECHARTS_SRC = '/abacus-viz/echarts.min.js';
-const ECHARTS_CDN = 'https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js';
 const FONTS_HREF =
   'https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap';
 
@@ -113,7 +112,7 @@ async function ensureKit(): Promise<void> {
   // fonts are best-effort; the kit CSS must be applied before mount (the runtime reads its tokens)
   loadStyle(FONTS_HREF).catch(() => undefined);
   await loadStyle(`${KIT_BASE}/abacus-viz.css`);
-  if (!window.echarts) await loadScript(ECHARTS_SRC).catch(() => loadScript(ECHARTS_CDN));
+  if (!window.echarts) await loadScript(ECHARTS_SRC);
   if (!window.AbacusViz) await loadScript(`${KIT_BASE}/abacus-viz.js`);
 }
 
@@ -129,7 +128,9 @@ export function AbacusDashboard({ manifest, data, dataAsOf, className }: AbacusD
   const root = useRef<HTMLDivElement>(null);
   const handle = useRef<VizHandle | null>(null);
   const latest = useRef({ data, dataAsOf });
-  latest.current = { data, dataAsOf };
+  useEffect(() => {
+    latest.current = { data, dataAsOf };
+  }, [data, dataAsOf]);
   const shown = useRef<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const manifestKey = JSON.stringify(manifest);

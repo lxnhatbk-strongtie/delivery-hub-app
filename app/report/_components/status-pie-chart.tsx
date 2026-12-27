@@ -85,10 +85,13 @@ export function StatusPieChart({
                 }}
                 contentStyle={{
                   background: 'hsl(var(--popover))',
+                  color: 'hsl(var(--popover-foreground))',
                   border: '1px solid hsl(var(--border))',
                   borderRadius: 8,
                   fontSize: 12,
                 }}
+                itemStyle={{ color: 'hsl(var(--popover-foreground))' }}
+                labelStyle={{ color: 'hsl(var(--popover-foreground))' }}
               />
             </PieChart>
           </ResponsiveContainer>

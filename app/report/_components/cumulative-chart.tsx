@@ -106,7 +106,9 @@ export function CumulativeChart({ points: initialPoints, defaultFrom: serverFrom
               <Tooltip
                 labelFormatter={(d) => fmtVN(String(d))}
                 formatter={(v, name) => [Number(v).toLocaleString(locale), name]}
-                contentStyle={{ background: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }}
+                contentStyle={{ background: 'hsl(var(--popover))', color: 'hsl(var(--popover-foreground))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }}
+                itemStyle={{ color: 'hsl(var(--popover-foreground))' }}
+                labelStyle={{ color: 'hsl(var(--popover-foreground))' }}
               />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <Area type="monotone" dataKey="created" name={createdLabel} stroke="hsl(var(--primary))" strokeWidth={2} fill="url(#cumCreated)" />

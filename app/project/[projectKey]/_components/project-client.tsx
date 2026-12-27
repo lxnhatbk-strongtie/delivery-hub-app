@@ -138,8 +138,8 @@ function buildManifest(o: Overview, lang: Lang): VizManifest {
       { field: 'release_date', label: vi ? 'Ngày release' : 'Release Date' },
       { field: 'status', label: vi ? 'Tình trạng' : 'Status', format: 'status', status_map: STATUS_MAP },
       { field: 'total', label: vi ? 'Tổng' : 'Total', format: 'integer' },
-      { field: 'p_open', label: 'Open', format: 'percent' },
-      { field: 'p_analysis', label: 'Analysis', format: 'percent' },
+      { field: 'p_open', label: 'Analysis & Est.', format: 'percent' },
+      { field: 'p_analysis', label: 'Ready to Dev', format: 'percent' },
       { field: 'p_in_dev', label: 'In Dev', format: 'percent' },
       { field: 'p_ready_qa', label: 'Ready to QA', format: 'percent' },
       { field: 'p_in_qa', label: 'In QA', format: 'percent' },
@@ -169,7 +169,8 @@ function buildManifest(o: Overview, lang: Lang): VizManifest {
     subtitle: vi ? 'Tiến độ theo trạng thái, release và khối lượng việc của dự án.' : 'Status progress, releases, and workload of the project.',
     sources: [{ id: 'jira', label: 'JIRA Cloud REST API' }],
     colors: {
-      'Analysis & Estimation': 'ink', 'Ready to Dev': 'accent-3', 'In Development': 'accent', 'Ready to QA': 'accent-2', 'Done': 'pos',
+      'Analysis & Estimation': 'ink', 'Ready to Dev': 'accent-3', 'In Development': 'accent', 'Ready to QA': 'accent-2',
+      'In QA': 'accent-2', 'Ready to UAT': 'accent-3', 'In UAT': 'accent', 'Done': 'pos',
       'Quá hạn': 'neg', 'Trong 2 tuần': 'accent-3', 'Đúng kế hoạch': 'pos', 'Chưa có ngày': 'ink',
       'Overdue': 'neg', 'Within 2 weeks': 'accent-3', 'On track': 'pos', 'Unscheduled': 'ink',
     },
@@ -208,7 +209,11 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
     }
   }, [projectKey])
 
-  useEffect(() => { load(initialVersion) }, [load, initialVersion])
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => { if (alive) void load(initialVersion) })
+    return () => { alive = false }
+  }, [load, initialVersion])
   const localizedData = useMemo(() => (data?.data ? localizeOverviewData(data.data, lang) : {}), [data, lang])
   const manifest = useMemo(() => (data ? buildManifest(data, lang) : null), [data, lang])
   const filteredIssues = useMemo(
@@ -246,9 +251,9 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
                 aria-label={vi ? 'Chọn Fix Version' : 'Select Fix Version'}
                 className="bg-transparent font-medium text-foreground focus:outline-none"
               >
-                <option value="all">{vi ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
+                <option value="all" className="bg-card text-foreground">{vi ? 'Tất cả Fix Version' : 'All Fix Versions'}</option>
                 {data.versionOptions.map((v) => (
-                  <option key={v.name} value={v.name}>
+                  <option key={v.name} value={v.name} className="bg-card text-foreground">
                     {v.name}{v.releaseDate ? ` · ${fmtVN(v.releaseDate)}` : ''} ({v.activeDevQa} {vi ? 'đang làm' : 'active'} · {v.stages.done}/{v.total} {vi ? 'xong' : 'done'})
                   </option>
                 ))}

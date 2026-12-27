@@ -11,7 +11,7 @@ type ParentItem = { key: string; summary: string };
 export async function GET(req: Request) {
   try {
     const sp = new URL(req.url).searchParams;
-    const q = (sp.get('q') ?? '').trim();
+    const q = (sp.get('q') ?? '').replace(/[\r\n\0]/g, ' ').trim().slice(0, 120);
     const project = (sp.get('project') ?? '').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
     const exclude = (sp.get('exclude') ?? '').trim().toUpperCase();
     const isSubtask = sp.get('subtask') === '1';
@@ -45,7 +45,7 @@ export async function GET(req: Request) {
     const jqlPromise = (() => {
       let jql: string;
       if (KEY_RE.test(q)) {
-        jql = `key = "${q.toUpperCase()}"`;
+        jql = `key = "${q.toUpperCase()}" AND ${typeFilter}`;
       } else if (PROJECT_PREFIX_RE.test(q)) {
         const projKey = q.replace(/-$/, '').toUpperCase();
         jql = `project = "${projKey}" AND ${typeFilter} ORDER BY updated DESC`;

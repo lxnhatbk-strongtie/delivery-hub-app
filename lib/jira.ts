@@ -48,11 +48,27 @@ export const ISSUE_FIELDS = [
   'resolutiondate', 'statuscategorychangedate', 'project', 'fixVersions', 'labels', 'parent',
 ];
 
+export const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}$/;
+export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}-\d+$/i;
+const STRICT_JIRA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:atlassian\.net|jira\.com)$/i;
+const ROLE_PATH_RE = /^\/rest\/api\/3\/project\/[A-Za-z0-9_%-]+\/role\/\d+$/;
+
+export function isValidProjectKey(key?: string | null): boolean {
+  return PROJECT_KEY_RE.test(String(key ?? '').trim().toUpperCase());
+}
+
+export function escapeJqlString(value: string): string {
+  return value.replace(/[\r\n\0]/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
 // ---------- settings / encryption ----------
 
 function encKey(): Buffer {
   if (isLocalMode()) return localEncryptionKey();
-  const raw = process.env.SETTINGS_ENCRYPTION_KEY ?? 'jira-dashboard-fallback-key';
+  const raw = (process.env.SETTINGS_ENCRYPTION_KEY ?? '').trim();
+  if (raw.length < 32) {
+    throw new JiraError('SETTINGS_ENCRYPTION_KEY phải được cấu hình (tối thiểu 32 ký tự).', 500, 'CONFIG_ERROR');
+  }
   return crypto.createHash('sha256').update(raw).digest();
 }
 
@@ -65,18 +81,24 @@ export function encrypt(plain: string): string {
 }
 
 export function decrypt(payload?: string | null): string | null {
-  if (!payload) return null;
+  if (!payload || typeof payload !== 'string') return null;
   try {
-    const [iv, tag, data] = payload.split('.');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', encKey(), Buffer.from(iv ?? '', 'base64'));
-    decipher.setAuthTag(Buffer.from(tag ?? '', 'base64'));
-    return Buffer.concat([decipher.update(Buffer.from(data ?? '', 'base64')), decipher.final()]).toString('utf8');
+    const parts = payload.split('.');
+    if (parts.length !== 3) return null;
+    const ivBuf = Buffer.from(parts[0] ?? '', 'base64');
+    const tagBuf = Buffer.from(parts[1] ?? '', 'base64');
+    const dataBuf = Buffer.from(parts[2] ?? '', 'base64');
+    if (ivBuf.length !== 12 || tagBuf.length !== 16) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', encKey(), ivBuf);
+    decipher.setAuthTag(tagBuf);
+    return Buffer.concat([decipher.update(dataBuf), decipher.final()]).toString('utf8');
   } catch {
     return null;
   }
 }
 
 export async function getOwnerKey(): Promise<string> {
+  if (isLocalMode()) return 'local';
   const h = await headers();
   return (h.get('x-abacus-user-email') ?? 'local').trim().toLowerCase() || 'local';
 }
@@ -89,11 +111,16 @@ export function defaultBaseUrl(): string {
 }
 
 export function normalizeBaseUrl(input?: string | null): string | null {
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
   try {
-    const u = new URL((input ?? '').trim());
+    const u = new URL(trimmed);
     if (u.protocol !== 'https:') return null;
-    if (!/\.atlassian\.net$|\.jira\.com$/i.test(u.hostname)) return null;
-    return `${u.protocol}//${u.hostname}`;
+    if (u.username || u.password || u.port || u.search || u.hash) return null;
+    if (u.pathname !== '/' && u.pathname !== '') return null;
+    if (!STRICT_JIRA_HOST_RE.test(u.hostname)) return null;
+    return `https://${u.hostname.toLowerCase()}`;
   } catch {
     return null;
   }
@@ -105,7 +132,7 @@ export async function getJiraConfig(): Promise<JiraConfig> {
   const envDefaults = envDefaultSettings();
   const token = decrypt(row?.tokenEncrypted) ?? envToken();
   const email = row?.jiraEmail || envDefaults.jiraEmail;
-  const baseUrl = row?.baseUrl || envDefaults.baseUrl;
+  const baseUrl = normalizeBaseUrl(row?.baseUrl || envDefaults.baseUrl);
   if (!token || !email || !baseUrl) {
     throw new JiraError('Chưa cấu hình JIRA API token. Vui lòng vào trang Cài đặt để nhập token.', 412, 'NOT_CONFIGURED');
   }
@@ -127,9 +154,21 @@ const cacheGeneration = new Map<string, number>();
 const CACHE_TTL = 90_000;
 
 export async function jiraFetch<T>(cfg: Pick<JiraConfig, 'baseUrl' | 'email' | 'token' | 'ownerKey'>, path: string, init?: { method?: string; body?: unknown; cacheable?: boolean }): Promise<T> {
+  const safeBase = normalizeBaseUrl(cfg.baseUrl);
+  if (!safeBase) {
+    throw new JiraError('JIRA URL không hợp lệ.', 400, 'BAD_BASE_URL');
+  }
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\r\n\0]/.test(path)) {
+    throw new JiraError('Đường dẫn JIRA API không hợp lệ.', 400, 'BAD_PATH');
+  }
+  const target = new URL(path, safeBase);
+  if (target.origin !== safeBase) {
+    throw new JiraError('Đường dẫn JIRA API vượt ngoài tên miền cho phép.', 400, 'BAD_PATH');
+  }
+
   const method = init?.method ?? 'GET';
   const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
-  const cacheKey = `${cfg.ownerKey}|${cfg.baseUrl}|${method}|${path}|${bodyStr ?? ''}`;
+  const cacheKey = `${cfg.ownerKey}|${safeBase}|${method}|${target.pathname}${target.search}|${bodyStr ?? ''}`;
   const useCache = init?.cacheable !== false;
   const generation = cacheGeneration.get(cfg.ownerKey) ?? 0;
   if (useCache) {
@@ -139,9 +178,10 @@ export async function jiraFetch<T>(cfg: Pick<JiraConfig, 'baseUrl' | 'email' | '
   const auth = Buffer.from(`${cfg.email}:${cfg.token}`).toString('base64');
   let res: Response;
   try {
-    res = await fetch(`${cfg.baseUrl}${path}`, {
+    res = await fetch(target.toString(), {
       method,
       cache: 'no-store',
+      redirect: 'error',
       headers: { Authorization: `Basic ${auth}`, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: bodyStr,
       signal: AbortSignal.timeout(25_000),
@@ -163,7 +203,12 @@ export async function jiraFetch<T>(cfg: Pick<JiraConfig, 'baseUrl' | 'email' | '
     throw new JiraError(msg, res.status >= 500 ? 502 : 400, 'JIRA_ERROR');
   }
   if (res.status === 204) return undefined as T;
-  const data = (await res.json()) as T;
+  let data: T;
+  try {
+    data = (await res.json()) as T;
+  } catch {
+    throw new JiraError('JIRA trả về phản hồi không hợp lệ (không phải JSON).', 502, 'INVALID_RESPONSE');
+  }
   if (useCache && (cacheGeneration.get(cfg.ownerKey) ?? 0) === generation) {
     cache.set(cacheKey, { exp: Date.now() + CACHE_TTL, data });
     if (cache.size > 500) {
@@ -175,6 +220,7 @@ export async function jiraFetch<T>(cfg: Pick<JiraConfig, 'baseUrl' | 'email' | '
 }
 
 export function clearCacheFor(ownerKey: string): void {
+  if (cacheGeneration.size > 200) cacheGeneration.clear();
   cacheGeneration.set(ownerKey, (cacheGeneration.get(ownerKey) ?? 0) + 1);
   for (const k of Array.from(cache.keys())) if (k.startsWith(`${ownerKey}|`)) cache.delete(k);
 }
@@ -261,11 +307,19 @@ export async function listProjectAssignees(cfg: JiraConfig, projectKeys: string[
       jiraFetch<{ lead?: { accountId?: string } }>(cfg, `/rest/api/3/project/${encodeURIComponent(projKey)}`).catch(() => null),
     ]);
     if (proj?.lead?.accountId) actorIds.add(String(proj.lead.accountId));
+    const safeBase = normalizeBaseUrl(cfg.baseUrl);
     const rolePaths = Object.values(roles ?? [])
       .filter((u): u is string => typeof u === 'string' && u.length > 0)
       .map((u) => {
-        try { return new URL(u).pathname; } catch { return u; }
-      });
+        try {
+          const parsed = new URL(u);
+          if (!safeBase || parsed.origin !== safeBase || !ROLE_PATH_RE.test(parsed.pathname)) return null;
+          return parsed.pathname;
+        } catch {
+          return null;
+        }
+      })
+      .filter((p): p is string => !!p);
     const details = await mapLimit(rolePaths, 6, async (path: string) =>
       jiraFetch<{ actors?: { type?: string; actorUser?: { accountId?: string } }[] }>(cfg, path).catch(() => null),
     );
@@ -370,7 +424,7 @@ export async function teamProjectKeys(cfg: JiraConfig, all: JiraProject[]): Prom
   if (users.length === 0) return fallback();
   const names = new Set(users.map((u) => u.displayName));
   const keys = new Set<string>(all.filter((p: JiraProject) => names.has(p.lead)).map((p: JiraProject) => p.key));
-  const ids = users.map((u) => `"${u.accountId.replace(/"/g, '')}"`).join(',');
+  const ids = users.map((u) => `"${escapeJqlString(u.accountId)}"`).join(',');
   const issues = await searchIssues(cfg, `assignee in (${ids}) AND updated >= -180d ORDER BY updated DESC`, 500, ['project']).catch(() => [] as JiraIssue[]);
   issues.forEach((i: JiraIssue) => i.project && keys.add(i.project));
   const valid = new Set(all.map((p: JiraProject) => p.key));
@@ -401,10 +455,17 @@ export function jqlKeys(keys: string[]): string {
   return keys.map((k: string) => `"${k.replace(/[^A-Za-z0-9_]/g, '')}"`).join(', ');
 }
 
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(?:Basic|Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '[REDACTED_AUTH]')
+    .replace(/\bATATT[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_TOKEN]');
+}
+
 export function errorResponse(e: unknown): NextResponse {
   // "not configured yet" is an expected app state, not a failure: answer 200 with the code so the UI shows the setup prompt
   if (e instanceof JiraError && e.code === 'NOT_CONFIGURED') return NextResponse.json({ error: e.message, code: e.code });
   if (e instanceof JiraError) return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
-  console.error('API error:', e);
+  const rawMsg = e instanceof Error ? e.message : 'Unexpected error';
+  console.error('API error:', redactSecrets(rawMsg));
   return NextResponse.json({ error: 'Đã xảy ra lỗi không mong muốn.', code: 'INTERNAL' }, { status: 500 });
 }

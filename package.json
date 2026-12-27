@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "node scripts/start-local.cjs",
     "lint": "eslint .",
-    "test:local": "tsx scripts/test-local-store.ts"
+    "test:local": "tsx scripts/test-local-store.ts",
+    "test:security": "tsx scripts/test-security.ts"
   },
   "devDependencies": {
     "@types/node": "22.0.0",

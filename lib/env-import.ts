@@ -61,18 +61,29 @@ function maskToken(token: string): string {
 
 export type EnvLang = 'vi' | 'en'
 
+const STRICT_JIRA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:atlassian\.net|jira\.com)$/i
+
 function validateBaseUrl(raw: string, lang: EnvLang): { normalized?: string; error?: string } {
   const vi = lang === 'vi'
   try {
     const u = new URL(raw.trim())
-    if (u.protocol !== 'https:' || !/\.atlassian\.net$|\.jira\.com$/i.test(u.hostname)) {
+    if (
+      u.protocol !== 'https:' ||
+      u.username ||
+      u.password ||
+      u.port ||
+      u.search ||
+      u.hash ||
+      (u.pathname !== '/' && u.pathname !== '') ||
+      !STRICT_JIRA_HOST_RE.test(u.hostname)
+    ) {
       return {
         error: vi
           ? 'URL phải có dạng https://<domain>.atlassian.net'
           : 'URL must be in the format https://<domain>.atlassian.net',
       }
     }
-    return { normalized: `${u.protocol}//${u.hostname}` }
+    return { normalized: `https://${u.hostname.toLowerCase()}` }
   } catch {
     return {
       error: vi
@@ -249,17 +260,33 @@ export function buildEnvTemplate(input: {
   teamProfiles?: Record<string, { title?: string; location?: string }>
 }, lang: EnvLang = 'vi'): string {
   const vi = lang === 'vi'
+  const cleanLine = (s?: string) => String(s ?? '').split(/[\r\n\0]/)[0].trim()
+  const safeBase = validateBaseUrl(input.baseUrl ?? '', lang).normalized || 'https://your-domain.atlassian.net'
   const sheetsLine = (input.sheets ?? [])
-    .filter((s) => s.sheetId)
-    .map((s) => (s.name ? `${s.sheetId}:${s.name}` : s.sheetId))
+    .filter((s) => SHEET_ID_RE.test(String(s.sheetId ?? '').trim()))
+    .map((s) => {
+      const id = String(s.sheetId).trim()
+      const name = cleanLine(s.name).replace(/[;,]/g, ' ')
+      return name ? `${id}:${name}` : id
+    })
     .join(';')
 
   const teamLine = (input.teamEmails ?? [])
-    .map((email) => {
-      const p = input.teamProfiles?.[email]
-      return p?.title || p?.location ? `${email} | ${p.title ?? ''}${p.location ? ` | ${p.location}` : ''}` : email
+    .map((rawEmail) => {
+      const email = cleanLine(rawEmail).toLowerCase()
+      if (!EMAIL_RE.test(email)) return ''
+      const p = input.teamProfiles?.[rawEmail] ?? input.teamProfiles?.[email]
+      const title = cleanLine(p?.title).replace(/[;|]/g, ' ')
+      const location = cleanLine(p?.location).replace(/[;|]/g, ' ')
+      return title || location ? `${email} | ${title}${location ? ` | ${location}` : ''}` : email
     })
+    .filter(Boolean)
     .join(';')
+
+  const pinnedLine = (input.pinnedProjects ?? [])
+    .map((k) => cleanLine(k).toUpperCase())
+    .filter((k) => /^[A-Z][A-Z0-9_]{0,30}$/.test(k))
+    .join(',')
 
   return [
     vi
@@ -269,11 +296,11 @@ export function buildEnvTemplate(input: {
       ? '# Điền Email và API Token của riêng bạn rồi nhập vào trang Cài đặt (/settings).'
       : '# Fill in your own Email and API Token, then import on the Settings page (/settings).',
     '',
-    `JIRA_BASE_URL=${input.baseUrl || 'https://your-domain.atlassian.net'}`,
+    `JIRA_BASE_URL=${safeBase}`,
     'JIRA_EMAIL=your-email@company.com',
     'JIRA_API_TOKEN=',
     '',
-    `PINNED_PROJECTS=${(input.pinnedProjects ?? []).join(',')}`,
+    `PINNED_PROJECTS=${pinnedLine}`,
     '',
     vi ? '# Smartsheet (tùy chọn)' : '# Smartsheet (optional)',
     'SMARTSHEET_TOKEN=',

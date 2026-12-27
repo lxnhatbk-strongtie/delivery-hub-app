@@ -6,14 +6,15 @@ import { Button } from '@/components/ui/button'
 import { useLanguage } from '@/components/language-provider'
 
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
   const { lang } = useLanguage()
 
   return (
     <Button
       variant="ghost"
       size="icon"
-      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      className="h-8 w-8 rounded-full border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+      onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
       title={lang === 'vi' ? 'Chuyển giao diện sáng/tối' : 'Toggle theme'}
     >
       <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />

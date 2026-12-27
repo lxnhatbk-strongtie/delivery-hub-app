@@ -3,25 +3,31 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useTheme } from 'next-themes'
 import {
+  AtSign,
   BarChart3,
   CalendarRange,
   ChevronRight,
   FileText,
+  Globe,
   LayoutDashboard,
   MessageSquareText,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sun,
+  UserRound,
   Users,
 } from 'lucide-react'
 import { AppShell } from '@/components/layouts/app-shell'
-import { ThemeToggle } from '@/components/theme-toggle'
-import { UserBadge } from '@/components/user-badge'
+import { CommandPalette } from '@/components/command-palette'
 import { MentionNotifications } from '@/components/mention-notifications'
 import { SmartsheetNotifications } from '@/components/smartsheet-notifications'
-import { LanguageToggle } from '@/components/language-toggle'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useLanguage } from '@/components/language-provider'
+import { useMe } from '@/components/use-me'
 import { cn } from '@/lib/utils'
 
 const SIDEBAR_KEY = 'delivery-hub-sidebar-collapsed'
@@ -35,8 +41,138 @@ const NAV = [
 ]
 
 function isActive(pathname: string, href: string): boolean {
-  if (href === '/') return pathname === '/' || pathname.startsWith('/project')
+  if (href === '/') return pathname === '/' || pathname.startsWith('/project') || pathname.startsWith('/my-work')
   return pathname.startsWith(href)
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || ''
+}
+
+function AccountPreferencesMenu() {
+  const me = useMe()
+  const { lang, setLang } = useLanguage()
+  const { resolvedTheme, setTheme } = useTheme()
+  const [open, setOpen] = useState(false)
+  const vi = lang === 'vi'
+  const isDark = resolvedTheme === 'dark'
+  const abbr = me ? initialsOf(me) : ''
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title={me ? (vi ? `Tài khoản & Tuỳ chọn (${me})` : `Account & Preferences (${me})`) : (vi ? 'Tuỳ chọn giao diện & ngôn ngữ' : 'Theme & language preferences')}
+          aria-label={vi ? 'Mở menu tài khoản và tuỳ chọn' : 'Open account and preferences menu'}
+          className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {abbr ? (
+            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
+              {abbr}
+            </span>
+          ) : (
+            <UserRound className="h-4 w-4 text-muted-foreground" />
+          )}
+          {me && <span className="hidden max-w-[140px] truncate md:inline">{me}</span>}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 p-2 text-xs">
+        {me && (
+          <div className="mb-2 border-b px-2 pb-2">
+            <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              {vi ? 'Tài khoản JIRA' : 'JIRA Account'}
+            </div>
+            <div className="mt-0.5 truncate text-sm font-semibold text-foreground">{me}</div>
+          </div>
+        )}
+
+        <div className="space-y-2 px-1">
+          <div className="flex items-center justify-between gap-2 px-1 py-1">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              {isDark ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+              {vi ? 'Giao diện' : 'Theme'}
+            </span>
+            <div className="inline-flex rounded-md border bg-muted/50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                aria-pressed={!isDark}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  !isDark ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {vi ? 'Sáng' : 'Light'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                aria-pressed={isDark}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  isDark ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {vi ? 'Tối' : 'Dark'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-1 py-1">
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <Globe className="h-3.5 w-3.5" />
+              {vi ? 'Ngôn ngữ' : 'Language'}
+            </span>
+            <div className="inline-flex rounded-md border bg-muted/50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setLang('vi')}
+                aria-pressed={lang === 'vi'}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  lang === 'vi' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                aria-pressed={lang === 'en'}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  lang === 'en' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-2 space-y-0.5 border-t pt-2">
+          <Link
+            href="/my-work"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-foreground transition-colors hover:bg-accent"
+          >
+            <AtSign className="h-3.5 w-3.5 text-primary" />
+            {vi ? 'Hộp thư @Mentions' : '@Mentions Inbox'}
+          </Link>
+          <Link
+            href="/settings"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-foreground transition-colors hover:bg-accent"
+          >
+            <Settings className="h-3.5 w-3.5 text-muted-foreground" />
+            {vi ? 'Cài đặt kết nối' : 'Connection Settings'}
+          </Link>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 export function AppFrame({ children }: { children: React.ReactNode }) {
@@ -66,6 +202,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   const projectMatch = /^\/project\/([^/]+)/.exec(pathname)
   const projectKey = projectMatch ? decodeURIComponent(projectMatch[1]) : null
+  const isMentionsInbox = pathname.startsWith('/my-work')
 
   const sidebar = (
     <div className="flex h-full flex-col">
@@ -73,19 +210,17 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         href="/"
         title="Delivery Hub"
         className={cn(
-          'mb-6 flex items-center rounded-lg pt-1 transition-all',
-          collapsed ? 'justify-center px-0' : 'gap-2.5 px-2',
+          'mb-6 flex items-center gap-2.5 rounded-lg px-2 pt-1 transition-all',
+          collapsed && 'lg:justify-center lg:gap-0 lg:px-0',
         )}
       >
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm">
           <BarChart3 className="h-5 w-5" />
         </span>
-        {!collapsed && (
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate font-display text-base font-bold tracking-tight">Delivery Hub</span>
-            <span className="block truncate text-[11px] text-muted-foreground">JIRA · Smartsheet</span>
-          </span>
-        )}
+        <span className={cn('min-w-0 leading-tight', collapsed && 'lg:hidden')}>
+          <span className="block truncate font-display text-base font-bold tracking-tight">Delivery Hub</span>
+          <span className="block truncate text-[11px] text-muted-foreground">JIRA · Smartsheet</span>
+        </span>
       </Link>
 
       <nav className="flex flex-1 flex-col gap-1" aria-label={vi ? 'Điều hướng chính' : 'Main navigation'}>
@@ -96,10 +231,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? 'page' : undefined}
               title={collapsed ? item.label[lang] : undefined}
               className={cn(
-                'relative flex items-center rounded-md text-sm font-medium transition-colors duration-fast',
-                collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2',
+                'relative flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                collapsed && 'lg:justify-center lg:gap-0 lg:p-2.5',
                 active
                   ? 'bg-primary/10 text-primary'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -107,7 +243,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
             >
               {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />}
               <Icon className="h-4 w-4 shrink-0" />
-              {!collapsed && <span className="truncate">{item.label[lang]}</span>}
+              <span className={cn('truncate', collapsed && 'lg:hidden')}>{item.label[lang]}</span>
             </Link>
           )
         })}
@@ -117,9 +253,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? (vi ? 'Mở rộng menu' : 'Expand sidebar') : (vi ? 'Thu gọn menu' : 'Collapse sidebar')}
           title={collapsed ? (vi ? 'Mở rộng menu' : 'Expand sidebar') : (vi ? 'Thu gọn menu' : 'Collapse sidebar')}
           className={cn(
-            'flex w-full items-center rounded-md py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+            'flex w-full items-center rounded-md py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             collapsed ? 'justify-center px-0' : 'gap-2.5 px-3',
           )}
         >
@@ -134,22 +272,33 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     <div className="flex flex-1 items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
         <CalendarRange className="h-4 w-4 shrink-0 text-primary/80" />
-        <span className={cn('truncate', !projectKey && 'font-semibold text-foreground')}>
-          {current?.label[lang] ?? 'Delivery Hub'}
-        </span>
-        {projectKey && (
+        {projectKey ? (
           <>
+            <Link href="/" className="truncate transition-colors hover:text-foreground">
+              {current?.label[lang] ?? 'Delivery Hub'}
+            </Link>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
             <span className="truncate font-mono text-xs font-semibold text-foreground">{projectKey}</span>
           </>
+        ) : isMentionsInbox ? (
+          <>
+            <Link href="/" className="truncate transition-colors hover:text-foreground">
+              {vi ? 'Tổng quan' : 'Dashboard'}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+            <span className="truncate font-semibold text-foreground">{vi ? 'Hộp thư @Mentions' : '@Mentions Inbox'}</span>
+          </>
+        ) : (
+          <span className="truncate font-semibold text-foreground">
+            {current?.label[lang] ?? 'Delivery Hub'}
+          </span>
         )}
       </div>
       <div className="flex items-center gap-1.5 sm:gap-2">
+        <CommandPalette />
         <MentionNotifications />
         <SmartsheetNotifications />
-        <UserBadge />
-        <LanguageToggle />
-        <ThemeToggle />
+        <AccountPreferencesMenu />
       </div>
     </div>
   )

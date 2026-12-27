@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, Loader2, PanelRightOpen, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { TypeIcon } from '@/components/issue-badges'
@@ -9,6 +9,7 @@ import { MentionCommentInput } from '@/components/mention-comment-input'
 import { Lang } from '@/components/language-provider'
 import { classifyStage, issueUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
+import { fmtVN } from '@/lib/week'
 import { AssigneeSelect } from './assignee-select'
 import { ParentSelect } from './parent-select'
 import { AgingBadge, assigneeLabel, callJira, ghostInputCls, priorityStyle, selectCls, type IssueRowData, type Options } from './shared'
@@ -18,6 +19,8 @@ export function EditableRow({
   baseUrl,
   vi,
   mine,
+  showDue = false,
+  isOverdue = false,
   showDaysLate,
   onSaved,
   selectable,
@@ -29,6 +32,8 @@ export function EditableRow({
   baseUrl: string
   vi: boolean
   mine: boolean
+  showDue?: boolean
+  isOverdue?: boolean
   showDaysLate: boolean
   onSaved: (key: string, patch: Partial<IssueRowData>) => void
   selectable: boolean
@@ -44,6 +49,10 @@ export function EditableRow({
   const [mentions, setMentions] = useState<{ accountId: string; name: string }[]>([])
   const url = `/api/jira/issue/${encodeURIComponent(r.key)}`
   const lang: Lang = vi ? 'vi' : 'en'
+
+  useEffect(() => {
+    queueMicrotask(() => setSummary(r.summary))
+  }, [r.summary])
 
   const loadOpts = async () => {
     if (opts || optsLoading) return
@@ -95,7 +104,7 @@ export function EditableRow({
   const pad = 'py-2'
 
   return (
-    <tr className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
+    <tr onMouseEnter={() => { if (!opts && !optsLoading) void loadOpts() }} className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
       {selectable && (
         <td className={cn('px-2 align-top', pad)}>
           <input type="checkbox" className="mt-1.5 h-4 w-4 cursor-pointer accent-primary" checked={selected} onChange={(e) => onSelect(r.key, e.target.checked)} aria-label={r.key} />
@@ -123,6 +132,7 @@ export function EditableRow({
           className={cn(ghostInputCls, 'text-xs font-normal text-foreground')}
           value={summary}
           title={summary}
+          aria-label={vi ? `Tiêu đề ${r.key}` : `Summary for ${r.key}`}
           disabled={busy}
           onChange={(e) => setSummary(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setSummary(r.summary); (e.target as HTMLInputElement).blur() } }}
@@ -135,12 +145,12 @@ export function EditableRow({
       </td>
       <td className={cn('w-[196px] px-2 align-top', pad)}>
         <div className="flex w-[196px] items-center gap-1.5" title={r.status}>
-          <select className={cn(selectCls, 'w-auto min-w-0 flex-1 truncate border px-1.5 text-[11px] font-semibold uppercase tracking-tight', statusColor(r.status))} disabled={busy} value="" onFocus={loadOpts} onMouseDown={loadOpts}
+          <select aria-label={vi ? `Trạng thái ${r.key}` : `Status for ${r.key}`} className={cn(selectCls, 'w-auto min-w-0 flex-1 truncate border px-1.5 text-[11px] font-semibold uppercase tracking-tight', statusColor(r.status))} disabled={busy} value="" onFocus={loadOpts} onMouseDown={loadOpts}
             onChange={(e) => {
               const t = opts?.transitions.find((x) => x.id === e.target.value)
               if (t) save({ transitionId: t.id }, { status: t.name, stage: classifyStage(t.name, t.statusCategory) })
             }}>
-            <option value="" className="bg-background text-foreground">{r.status}{opts ? '' : ' ▾'}</option>
+            <option value="" className="bg-background text-foreground">{r.status}{optsLoading ? ' …' : opts ? '' : ' ▾'}</option>
             {opts?.transitions.map((t) => <option key={t.id} value={t.id} className="bg-background normal-case text-foreground">{t.name}</option>)}
           </select>
           <AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} />
@@ -164,14 +174,19 @@ export function EditableRow({
       </td>
       <td className={cn('w-[104px] px-2 align-top', pad)}>
         <div className="relative w-[104px]" title={r.priority}>
-          <select className={cn(ghostInputCls, 'min-w-0 appearance-none pl-6 pr-1 font-medium', priorityStyle(r.priority).color)} disabled={busy} value={opts?.priorities.includes(r.priority) ? r.priority : ''} onFocus={loadOpts} onMouseDown={loadOpts}
+          <select aria-label={vi ? `Ưu tiên ${r.key}` : `Priority for ${r.key}`} className={cn(ghostInputCls, 'min-w-0 appearance-none pl-6 pr-1 font-medium', priorityStyle(r.priority).color)} disabled={busy} value={opts?.priorities.includes(r.priority) ? r.priority : ''} onFocus={loadOpts} onMouseDown={loadOpts}
             onChange={(e) => save({ priority: e.target.value }, { priority: e.target.value })}>
-            {!opts?.priorities.includes(r.priority) && <option value="">{r.priority}</option>}
-            {opts?.priorities.map((p) => <option key={p} value={p} className="text-foreground">{p}</option>)}
+            {!opts?.priorities.includes(r.priority) && <option value="" className="bg-background text-foreground">{r.priority}</option>}
+            {opts?.priorities.map((p) => <option key={p} value={p} className="bg-background text-foreground">{p}</option>)}
           </select>
           {(() => { const { Icon } = priorityStyle(r.priority); return <Icon className={cn('pointer-events-none absolute left-1 top-1/2 h-4 w-4 -translate-y-1/2', priorityStyle(r.priority).color)} strokeWidth={3} /> })()}
         </div>
       </td>
+      {showDue && (
+        <td className={cn('w-[88px] whitespace-nowrap px-2 align-top font-mono text-xs', pad, isOverdue ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
+          <div className="pt-1">{r.due ? fmtVN(r.due) : '—'}</div>
+        </td>
+      )}
       <td className={cn('w-[220px] px-2 align-top', pad)}>
         <div className="flex w-[220px] items-center gap-1">
           <ParentSelect
@@ -213,7 +228,7 @@ export function EditableRow({
             vi={vi}
             placeholder={vi ? 'Viết comment (@)…' : 'Write a comment (@)…'}
           />
-          <button type="button" onClick={sendComment} disabled={busy || !comment.trim()} title={vi ? 'Gửi comment lên JIRA' : 'Post comment to JIRA'} className="shrink-0 rounded p-1.5 text-primary hover:bg-muted disabled:opacity-40">
+          <button type="button" onClick={sendComment} disabled={busy || !comment.trim()} title={vi ? 'Gửi comment lên JIRA' : 'Post comment to JIRA'} aria-label={vi ? `Gửi bình luận vào ${r.key}` : `Post comment to ${r.key}`} className="shrink-0 rounded p-1.5 text-primary hover:bg-muted disabled:opacity-40">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </button>
         </div>

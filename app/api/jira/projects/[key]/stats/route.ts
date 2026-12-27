@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { countIssues, errorResponse, getJiraConfig, getVersions, isReadyToLaunchStatus, jqlKeys, searchIssues, JiraIssue, JiraVersion } from '@/lib/jira';
+import { countIssues, errorResponse, getJiraConfig, getVersions, isReadyToLaunchStatus, isValidProjectKey, jqlKeys, searchIssues, JiraIssue, JiraVersion } from '@/lib/jira';
 import { classifyStage, emptyCounts, totalOf, StageCounts } from '@/lib/stages';
 import { addDays, todayVN } from '@/lib/week';
 
@@ -28,7 +28,9 @@ function stageCounts(open: JiraIssue[], doneBase: number, openTotal = open.lengt
 
 export async function GET(_req: Request, { params }: { params: Promise<{ key: string }> }) {
   try {
-    const { key } = await params;
+    const { key: rawKey } = await params;
+    const key = String(rawKey ?? '').trim().toUpperCase();
+    if (!isValidProjectKey(key)) return NextResponse.json({ error: 'Project key không hợp lệ.' }, { status: 400 });
     const cfg = await getJiraConfig();
     const base = `project = ${jqlKeys([key])}`;
     const today = todayVN();

@@ -101,17 +101,17 @@ export const STAGE_HEX: Record<Stage, string> = {
 }
 
 const STATUS_COLORS: [RegExp, string][] = [
-  [/^open$/i, 'bg-slate-400 text-white border-slate-500'],
-  [/review|estimat/i, 'bg-slate-400 text-white border-slate-500'],
+  [/^open$/i, 'bg-slate-600 text-white border-slate-700'],
+  [/review|estimat/i, 'bg-slate-600 text-white border-slate-700'],
   [/ready\s*(to|for)\s*dev/i, 'bg-zinc-600 text-white border-zinc-700'],
-  [/hold/i, 'bg-neutral-100 text-neutral-600 border-neutral-400 border-dashed dark:bg-neutral-800 dark:text-neutral-300'],
+  [/hold/i, 'bg-neutral-100 text-neutral-700 border-neutral-400 border-dashed dark:bg-neutral-800 dark:text-neutral-200'],
   [/in\s*development|in\s*dev\b/i, 'bg-blue-600 text-white border-blue-700'],
-  [/code\s*merge/i, 'bg-indigo-500 text-white border-indigo-600'],
-  [/ready\s*(to|for)\s*qa/i, 'bg-sky-400 text-white border-sky-500'],
+  [/code\s*merge/i, 'bg-indigo-600 text-white border-indigo-700'],
+  [/ready\s*(to|for)\s*qa/i, 'bg-sky-600 text-white border-sky-700'],
   [/in\s*qa/i, 'bg-teal-600 text-white border-teal-700'],
-  [/ready\s*(to|for)\s*uat/i, 'bg-orange-500 text-white border-orange-600'],
+  [/ready\s*(to|for)\s*uat/i, 'bg-orange-600 text-white border-orange-700'],
   [/in\s*uat/i, 'bg-purple-700 text-white border-purple-800'],
-  [/ready\s*(to|for)\s*launch/i, 'bg-emerald-500 text-white border-emerald-600'],
+  [/ready\s*(to|for)\s*launch/i, 'bg-emerald-600 text-white border-emerald-700'],
   [/closed|done/i, 'bg-green-700 text-white border-green-800'],
   [/reject/i, 'bg-lime-200 text-lime-900 border-lime-400 dark:bg-lime-900 dark:text-lime-100 dark:border-lime-700'],
 ]
@@ -128,6 +128,20 @@ export function statusColor(status?: string | null, statusCategory?: string | nu
   return CATEGORY_COLORS[statusCategory ?? ''] ?? 'bg-slate-200 text-slate-800 border-slate-300 dark:bg-slate-700 dark:text-slate-100 dark:border-slate-600'
 }
 
+export function safeHttpUrl(raw?: string | null): string | null {
+  const s = String(raw ?? '').trim()
+  if (!s) return null
+  try {
+    const u = new URL(s)
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString()
+  } catch {
+    return null
+  }
+  return null
+}
+
 export function issueUrl(baseUrl: string, key: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}/browse/${encodeURIComponent(key)}`
+  const safeBase = safeHttpUrl(baseUrl)
+  if (!safeBase) return '#'
+  return `${safeBase.replace(/\/+$/, '')}/browse/${encodeURIComponent(key)}`
 }

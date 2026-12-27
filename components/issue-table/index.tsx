@@ -8,6 +8,7 @@ import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { Lang } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
 import { cn } from '@/lib/utils'
+import { fmtVN, todayVN } from '@/lib/week'
 import { AssignmentNotifications } from './assignment-notifications'
 import { BulkBar } from './bulk-bar'
 import { EditableRow } from './editable-row'
@@ -53,15 +54,26 @@ export function IssueTable({
   const vi = lang === 'vi'
   const isMe = (a: string) => !!me && a.trim().toLowerCase() === me.trim().toLowerCase()
 
-  const [overrides, setOverrides] = useState<Record<string, Partial<IssueRowData>>>({})
+  const [overrideBucket, setOverrideBucket] = useState<{ src: IssueRowData[]; map: Record<string, Partial<IssueRowData>> }>({ src: rows, map: {} })
+  const overrides = useMemo(() => (overrideBucket.src === rows ? overrideBucket.map : {}), [overrideBucket, rows])
   const onSaved = (key: string, patch: Partial<IssueRowData>) => {
-    setOverrides((o) => ({ ...o, [key]: { ...o[key], ...patch } }))
+    setOverrideBucket((b) => {
+      const base = b.src === rows ? b.map : {}
+      return { src: rows, map: { ...base, [key]: { ...base[key], ...patch } } }
+    })
     onIssueSaved?.(key, patch)
   }
   const merged = useMemo(() => rows.map((r) => (overrides[r.key] ? { ...r, ...overrides[r.key] } : r)), [rows, overrides])
   const [bulk, setBulk] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [detailKey, setDetailKey] = useState<string | null>(null)
+  const today = todayVN()
+
+  const normAssigneeKey = (a?: string) => {
+    const s = (a ?? '').trim()
+    if (!s || s === 'Chưa giao' || s === 'Unassigned') return '__unassigned__'
+    return s
+  }
 
   const [q, setQ] = useState('')
   const [fAssignee, setFAssignee] = useState('')
@@ -69,7 +81,7 @@ export function IssueTable({
   const [fParent, setFParent] = useState('')
   const [fType, setFType] = useState('')
   const uniq = (f: (r: IssueRowData) => string | undefined) => Array.from(new Set(merged.map(f).filter((v): v is string => !!v))).sort((a, b) => a.localeCompare(b))
-  const assignees = useMemo(() => uniq((r) => r.assignee), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
+  const assignees = useMemo(() => uniq((r) => normAssigneeKey(r.assignee)), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
   const priorities = useMemo(() => uniq((r) => r.priority), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
   const types = useMemo(() => uniq((r) => r.type), [merged]) // eslint-disable-line react-hooks/exhaustive-deps
   const parentFilterOpts = useMemo(() => {
@@ -85,7 +97,7 @@ export function IssueTable({
     const needle = q.trim().toLowerCase()
     return merged.filter((r) =>
       (!needle || r.key.toLowerCase().includes(needle) || r.summary.toLowerCase().includes(needle) || (r.parent?.key.toLowerCase().includes(needle) ?? false) || (r.parent?.summary.toLowerCase().includes(needle) ?? false)) &&
-      (!fAssignee || r.assignee === fAssignee) &&
+      (!fAssignee || normAssigneeKey(r.assignee) === fAssignee) &&
       (!fPriority || r.priority === fPriority) &&
       (!fParent || (fParent === '__none' ? !r.parent?.key : r.parent?.key === fParent)) &&
       (!fType || r.type === fType))
@@ -113,13 +125,15 @@ export function IssueTable({
 
   const toggle = (key: SortKey) => setSort((cur) => (cur?.key !== key ? { key, dir: 'asc' } : cur.dir === 'asc' ? { key, dir: 'desc' } : null))
 
-  const cols: { key: SortKey; label: string; right?: boolean; show: boolean; cls?: string }[] = [
-    { key: 'type', label: '', show: true },
+  const hasDueDates = merged.some((r) => !!r.due)
+  const cols: { key: SortKey; label: string; ariaLabel?: string; right?: boolean; show: boolean; cls?: string }[] = [
+    { key: 'type', label: '', ariaLabel: vi ? 'Sắp xếp theo loại issue' : 'Sort by issue type', show: true },
     { key: 'key', label: 'Key', show: true, cls: 'w-[92px]' },
     { key: 'summary', label: vi ? 'Tiêu đề' : 'Summary', show: true, cls: 'w-[24%] max-w-[320px]' },
     { key: 'status', label: vi ? 'Trạng thái' : 'Status', show: true, cls: 'w-[196px]' },
     { key: 'assignee', label: vi ? 'Người làm' : 'Assignee', show: true, cls: 'w-[116px]' },
     { key: 'priority', label: vi ? 'Ưu tiên' : 'Priority', show: true, cls: 'w-[104px]' },
+    { key: 'due', label: vi ? 'Hạn' : 'Due', show: hasDueDates && !showDaysLate, cls: 'w-[88px]' },
     { key: 'parent', label: vi ? 'Mục cha' : 'Parent', show: true, cls: 'w-[220px]' },
     { key: 'days_late', label: vi ? 'Số ngày trễ' : 'Days late', right: true, show: showDaysLate },
   ]
@@ -138,23 +152,23 @@ export function IssueTable({
           {rows.length > 3 && <>
             <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input className={cn(selectCls, 'pl-7')} value={q} onChange={(e) => setQ(e.target.value)} placeholder={vi ? 'Tìm key hoặc tiêu đề…' : 'Search key or summary…'} />
+              <input className={cn(selectCls, 'pl-7')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm key hoặc tiêu đề' : 'Search key or summary'} placeholder={vi ? 'Tìm key hoặc tiêu đề…' : 'Search key or summary…'} />
             </div>
-            <select className={cn(selectCls, 'w-auto')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)}>
+            <select className={cn(selectCls, 'w-auto')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)} aria-label={vi ? 'Lọc theo người làm' : 'Filter by assignee'}>
               <option value="">{vi ? 'Mọi người làm' : 'All assignees'}</option>
-              {assignees.map((v) => <option key={v} value={v}>{assigneeLabel(v, lang)}</option>)}
+              {assignees.map((v) => <option key={v} value={v}>{v === '__unassigned__' ? (vi ? 'Chưa giao' : 'Unassigned') : assigneeLabel(v, lang)}</option>)}
             </select>
-            <select className={cn(selectCls, 'w-auto')} value={fPriority} onChange={(e) => setFPriority(e.target.value)}>
+            <select className={cn(selectCls, 'w-auto')} value={fPriority} onChange={(e) => setFPriority(e.target.value)} aria-label={vi ? 'Lọc theo độ ưu tiên' : 'Filter by priority'}>
               <option value="">{vi ? 'Mọi ưu tiên' : 'All priorities'}</option>
               {priorities.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
-            <select className={cn(selectCls, 'w-auto max-w-[200px]')} value={fParent} onChange={(e) => setFParent(e.target.value)}>
+            <select className={cn(selectCls, 'w-auto max-w-[200px]')} value={fParent} onChange={(e) => setFParent(e.target.value)} aria-label={vi ? 'Lọc theo mục cha' : 'Filter by parent'}>
               <option value="">{vi ? 'Mọi mục cha' : 'All parents'}</option>
               {hasNoParent && <option value="__none">{vi ? 'Không có mục cha' : 'No parent'}</option>}
               {parentFilterOpts.map((p) => <option key={p.key} value={p.key}>{formatParentLabel(p)}</option>)}
             </select>
             {types.length > 1 && (
-              <select className={cn(selectCls, 'w-auto')} value={fType} onChange={(e) => setFType(e.target.value)}>
+              <select className={cn(selectCls, 'w-auto')} value={fType} onChange={(e) => setFType(e.target.value)} aria-label={vi ? 'Lọc theo loại issue' : 'Filter by issue type'}>
                 <option value="">{vi ? 'Mọi loại' : 'All types'}</option>
                 {types.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
@@ -173,7 +187,7 @@ export function IssueTable({
       {bulk && selectedKeys.length === 0 && <p className="no-print mb-2 text-xs text-muted-foreground">{vi ? 'Tick chọn các issue cần thay đổi hàng loạt.' : 'Tick the issues you want to change in bulk.'}</p>}
       <div className="max-h-[70vh] overflow-auto rounded-md border border-border/60">
         <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-xs">
+          <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm">
             <tr className="border-b text-left text-xs text-muted-foreground">
               {bulk && (
                 <th className="w-8 px-2 py-2">
@@ -188,6 +202,7 @@ export function IssueTable({
                     <button
                       type="button"
                       onClick={() => toggle(c.key)}
+                      aria-label={c.ariaLabel}
                       title={vi ? 'Sắp xếp A→Z / Z→A / bỏ sắp xếp' : 'Sort A→Z / Z→A / clear'}
                       className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 hover:bg-muted hover:text-foreground', c.right && 'float-right', active && 'text-foreground')}
                     >
@@ -203,7 +218,9 @@ export function IssueTable({
           <tbody>
             {sorted.map((r) => {
               const mine = isMe(r.assignee)
-              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} onOpenDetail={setDetailKey} />
+              const showDue = hasDueDates && !showDaysLate
+              const isOverdue = !!r.due && r.stage !== 'done' && r.due < today
+              if (editable) return <EditableRow key={r.key} r={r} baseUrl={baseUrl} vi={vi} mine={mine} showDue={showDue} isOverdue={isOverdue} showDaysLate={showDaysLate} onSaved={onSaved} selectable={bulk} selected={picked.has(r.key)} onSelect={onSelect} onOpenDetail={setDetailKey} />
               return (
                 <tr key={r.key} className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5')}>
                   <td className="w-6 px-1.5 py-2 align-top"><TypeIcon type={r.type} /></td>
@@ -232,6 +249,11 @@ export function IssueTable({
                     <span className="flex min-w-0 items-center gap-1.5">{mine && <MeBadge lang={lang} />}<span className="truncate">{assigneeLabel(r.assignee, lang)}</span></span>
                   </td>
                   <td className="w-[104px] whitespace-nowrap px-2 py-2 align-top"><PriorityBadge priority={r.priority} /></td>
+                  {showDue && (
+                    <td className={cn('w-[88px] whitespace-nowrap px-2 py-2 align-top font-mono text-xs', isOverdue ? 'font-semibold text-destructive' : 'text-muted-foreground')}>
+                      {r.due ? fmtVN(r.due) : '—'}
+                    </td>
+                  )}
                   <td className="px-2 py-2 align-top"><ParentCell parent={r.parent} baseUrl={baseUrl} /></td>
                   {showDaysLate && <td className="px-2 py-2 text-right align-top font-mono text-destructive">{r.days_late ?? 0}</td>}
                 </tr>

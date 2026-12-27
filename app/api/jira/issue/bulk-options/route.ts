@@ -7,8 +7,9 @@ const KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/i;
 
 export async function POST(req: Request) {
   try {
-    const b = (await req.json().catch(() => null)) as { keys?: string[] } | null;
-    const keys = Array.from(new Set((b?.keys ?? []).map((k) => String(k).trim().toUpperCase()).filter((k) => KEY_RE.test(k)))).slice(0, 200);
+    const b = (await req.json().catch(() => null)) as { keys?: unknown } | null;
+    if (!b || !Array.isArray(b.keys)) return NextResponse.json({ error: 'Danh sách issue không hợp lệ.' }, { status: 400 });
+    const keys = Array.from(new Set(b.keys.map((k) => String(k).trim().toUpperCase()).filter((k) => KEY_RE.test(k)))).slice(0, 200);
     if (keys.length === 0) return NextResponse.json({ error: 'Chưa chọn issue nào.' }, { status: 400 });
     const cfg = await getJiraConfig();
     const projects = Array.from(new Set(keys.map((k) => k.replace(/-\d+$/, ''))));

@@ -44,6 +44,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ key: string; c
     }
 
     const cfg = await getJiraConfig()
+    // Verify comment belongs to the specified issue before mutating comment properties.
+    await jiraFetch(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(commentId)}`, { cacheable: false })
+
     const [me, existingProp] = await Promise.all([
       jiraFetch<{ accountId?: string; displayName?: string }>(cfg, '/rest/api/3/myself', { cacheable: true }),
       jiraFetch<{ value?: unknown }>(cfg, `/rest/api/3/comment/${encodeURIComponent(commentId)}/properties/${PROP_KEY}`, { cacheable: false }).catch(() => null),

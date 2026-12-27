@@ -52,14 +52,22 @@ export async function POST(req: Request, ctx: { params: Promise<{ key: string }>
   try {
     const { key } = await ctx.params;
     if (!/^[A-Z][A-Z0-9_]*-\d+$/i.test(key)) return NextResponse.json({ error: 'Issue key không hợp lệ.' }, { status: 400 });
-    const b = (await req.json().catch(() => null)) as { body?: string; mentions?: MentionInput[]; replyTo?: ReplyToInput | null } | null;
-    const text = String(b?.body ?? '').trim();
+    const b = (await req.json().catch(() => null)) as { body?: unknown; mentions?: unknown; replyTo?: ReplyToInput | null } | null;
+    if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.body !== 'string') {
+      return NextResponse.json({ error: 'Comment không hợp lệ.' }, { status: 400 });
+    }
+    const text = b.body.trim();
     if (!text) return NextResponse.json({ error: 'Comment không được để trống.' }, { status: 400 });
-    const mentions = Array.isArray(b?.mentions) ? b.mentions : [];
+    if (text.length > 32_000) return NextResponse.json({ error: 'Comment vượt quá độ dài tối đa (32.000 ký tự).' }, { status: 400 });
+    const mentions: MentionInput[] = Array.isArray(b.mentions)
+      ? (b.mentions as MentionInput[])
+          .filter((m) => m && typeof m.accountId === 'string' && m.accountId.trim().length > 0 && m.accountId.length <= 128 && typeof m.name === 'string' && m.name.trim().length > 0 && m.name.length <= 120)
+          .slice(0, 50)
+      : [];
     const cfg = await getJiraConfig();
     const content: Record<string, unknown>[] = [];
-    const replyAuthor = String(b?.replyTo?.author ?? '').trim();
-    const replyExcerpt = String(b?.replyTo?.excerpt ?? '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    const replyAuthor = typeof b.replyTo?.author === 'string' ? b.replyTo.author.trim().slice(0, 120) : '';
+    const replyExcerpt = typeof b.replyTo?.excerpt === 'string' ? b.replyTo.excerpt.replace(/\s+/g, ' ').trim().slice(0, 180) : '';
     if (replyAuthor || replyExcerpt) {
       const quoteNodes: Record<string, unknown>[] = [];
       if (replyAuthor) quoteNodes.push({ type: 'text', text: `${replyAuthor}: `, marks: [{ type: 'strong' }] });
@@ -69,7 +77,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ key: string }>
         content: [{ type: 'paragraph', content: quoteNodes }],
       });
     }
-    for (const line of text.split(/\r?\n/)) {
+    for (const line of text.split(/\r?\n/).slice(0, 500)) {
       content.push({ type: 'paragraph', content: buildParagraphContent(line, mentions) });
     }
     await jiraFetch(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, {

@@ -54,6 +54,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
   const [pickerQuery, setPickerQuery] = useState('')
   const [selectionReady, setSelectionReady] = useState(false)
   const [presets, setPresets] = useState<ReportPreset[]>([])
+  const [presetsOpen, setPresetsOpen] = useState(false)
   const [presetName, setPresetName] = useState('')
   const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
   const selectionEdited = useRef(false)
@@ -108,6 +109,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
         .catch((e) => { if (alive) setSetupError(e) })
     })
     return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialProjects.length, initialStart])
 
   useEffect(() => {
@@ -146,7 +148,11 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
     }
   }, [selected, mode, pairsKey, periodStart, selectionReady])
 
-  useEffect(() => { generate() }, [generate])
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => { if (alive) void generate() })
+    return () => { alive = false }
+  }, [generate])
 
   useEffect(() => {
     let alive = true
@@ -196,6 +202,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
     setMode(p.mode)
     if (p.mode === 'release') setPairs(p.pairs)
     else setSelected(p.projects)
+    setPresetsOpen(false)
     toast.success(vi ? `Đã mở "${p.name}".` : `Loaded "${p.name}".`)
   }
 
@@ -268,7 +275,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
             ))}
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Popover>
+            <Popover open={presetsOpen} onOpenChange={setPresetsOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
                   <Bookmark className="h-3.5 w-3.5" />
@@ -284,10 +291,11 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                       value={presetName}
                       onChange={(e) => setPresetName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') savePreset() }}
+                      aria-label={vi ? 'Tên bộ lọc báo cáo' : 'Report preset name'}
                       placeholder={vi ? 'VD: Release tháng này...' : 'e.g. Monthly release...'}
                       className="h-8 text-xs"
                     />
-                    <Button type="button" size="sm" className="h-8 shrink-0" onClick={savePreset} disabled={!presetName.trim()}>
+                    <Button type="button" size="sm" className="h-8 shrink-0" onClick={savePreset} disabled={!presetName.trim() || (mode === 'release' ? validPairs.length === 0 : selected.length === 0)}>
                       {vi ? 'Lưu' : 'Save'}
                     </Button>
                   </div>
@@ -311,6 +319,7 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                               onClick={() => deletePreset(p.id)}
                               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
                               title={vi ? 'Xóa' : 'Delete'}
+                              aria-label={vi ? `Xóa bộ lọc ${p.name}` : `Delete preset ${p.name}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -331,9 +340,9 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                 className="bg-transparent text-xs font-medium text-foreground focus:outline-none"
                 aria-label={vi ? 'Tự động làm mới' : 'Auto-refresh'}
               >
-                <option value={0}>{vi ? 'Tự làm mới: Tắt' : 'Auto: Off'}</option>
-                <option value={5}>{vi ? '5 phút' : '5m'}</option>
-                <option value={15}>{vi ? '15 phút' : '15m'}</option>
+                <option value={0} className="bg-card text-foreground">{vi ? 'Tự làm mới: Tắt' : 'Auto: Off'}</option>
+                <option value={5} className="bg-card text-foreground">{vi ? '5 phút' : '5m'}</option>
+                <option value={15} className="bg-card text-foreground">{vi ? '15 phút' : '15m'}</option>
               </select>
             </label>
 
@@ -447,16 +456,23 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
         <div className="rounded-lg bg-card p-10 text-center text-sm text-muted-foreground shadow-sm">
           {vi ? 'Chọn dự án và Fix Version để tạo báo cáo theo release. Bấm "+ Thêm dự án" để gộp nhiều dự án.' : 'Pick a project and Fix Version to build the release report. Click "+ Add project" to combine projects.'}
         </div>
-      ) : loading ? (
+      ) : loading && !report ? (
         <LoadingState label={vi ? 'Đang tạo báo cáo...' : 'Generating report...'} />
-      ) : error ? (
+      ) : error && !report ? (
         <StatusMessage error={error} onRetry={() => generate(true)} />
       ) : report ? (
-        <ReportView
-          report={report}
-          names={names}
-          onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)}
-        />
+        <div className={cn('transition-opacity', loading && 'opacity-70')}>
+          {error ? (
+            <div role="alert" className="no-print mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {error instanceof Error ? error.message : (vi ? 'Không thể làm mới báo cáo.' : 'Failed to refresh report.')}
+            </div>
+          ) : null}
+          <ReportView
+            report={report}
+            names={names}
+            onIssueSaved={(key, patch) => onIssueSaved(report.generatedAt, key, patch)}
+          />
+        </div>
       ) : null}
     </div>
   )
