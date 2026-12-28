@@ -1,4 +1,5 @@
 const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?$/i;
+const CLOUD_RUN_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]+)*\.run\.app$/i;
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
 export type GuardDecision = { ok: true } | { ok: false; status: number; error: string };
@@ -6,6 +7,30 @@ export type GuardDecision = { ok: true } | { ok: false; status: number; error: s
 export function isAllowedLocalHost(host?: string | null): boolean {
   if (!host) return false;
   return LOCAL_HOST_RE.test(host.trim());
+}
+
+export function isAllowedHost(
+  host?: string | null,
+  opts?: { cloudMode?: boolean; allowedHosts?: string[]; allowCloudRunDefault?: boolean; isCloudRunRuntime?: boolean },
+): boolean {
+  if (!host) return false;
+  const normalized = host.trim().toLowerCase();
+  if (!opts?.cloudMode) {
+    return LOCAL_HOST_RE.test(normalized);
+  }
+
+  const list = (opts.allowedHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean);
+  if (list.length > 0) {
+    return list.includes(normalized);
+  }
+  if (opts.allowCloudRunDefault && CLOUD_RUN_HOST_RE.test(normalized)) {
+    return true;
+  }
+  // Never accept loopback Host on real Cloud Run; allow only for local non-K_SERVICE testing when ALLOWED_HOSTS is unset.
+  if (!opts.isCloudRunRuntime && LOCAL_HOST_RE.test(normalized)) {
+    return true;
+  }
+  return false;
 }
 
 function parseLocalHostPort(host: string): string | null {
@@ -21,16 +46,36 @@ export function validateLocalRequest(input: {
   origin?: string | null;
   secFetchSite?: string | null;
   contentType?: string | null;
+  cloudMode?: boolean;
+  allowedHosts?: string[];
+  allowCloudRunDefault?: boolean;
+  isCloudRunRuntime?: boolean;
 }): GuardDecision {
   const method = input.method.toUpperCase();
   const host = (input.host ?? '').trim();
 
-  // Prevent DNS rebinding: only accept Host headers pointing to loopback.
-  if (!isAllowedLocalHost(host)) {
+  // Prevent DNS rebinding / Host header spoofing.
+  if (
+    !isAllowedHost(host, {
+      cloudMode: input.cloudMode,
+      allowedHosts: input.allowedHosts,
+      allowCloudRunDefault: input.allowCloudRunDefault,
+      isCloudRunRuntime: input.isCloudRunRuntime,
+    })
+  ) {
     return { ok: false, status: 403, error: 'Forbidden host.' };
   }
 
   if (!input.pathname.startsWith('/api/')) {
+    return { ok: true };
+  }
+
+  // OAuth callback & health endpoints may be navigated cross-site (from Google OAuth redirect or GCP health probe).
+  if (
+    input.pathname === '/api/health' ||
+    input.pathname === '/api/auth/google/login' ||
+    input.pathname === '/api/auth/google/callback'
+  ) {
     return { ok: true };
   }
 
@@ -40,7 +85,7 @@ export function validateLocalRequest(input: {
     return { ok: false, status: 403, error: 'Cross-site API requests are forbidden.' };
   }
 
-  // Enforce Origin header matches local host & port when present.
+  // Enforce Origin header matches request host & port when present.
   const origin = (input.origin ?? '').trim();
   if (origin) {
     try {
@@ -48,10 +93,15 @@ export function validateLocalRequest(input: {
       if (u.protocol !== 'http:' && u.protocol !== 'https:') {
         return { ok: false, status: 403, error: 'Invalid request origin.' };
       }
-      const originPort = parseLocalHostPort(u.host);
-      const hostPort = parseLocalHostPort(host);
-      if (originPort === null || hostPort === null || originPort !== hostPort) {
-        return { ok: false, status: 403, error: 'Cross-origin API requests are forbidden.' };
+      const originHost = u.host.toLowerCase();
+      const reqHost = host.toLowerCase();
+      if (originHost !== reqHost) {
+        // Also allow localhost <-> 127.0.0.1 on the exact same port in local mode.
+        const originPort = parseLocalHostPort(originHost);
+        const hostPort = parseLocalHostPort(reqHost);
+        if (originPort === null || hostPort === null || originPort !== hostPort) {
+          return { ok: false, status: 403, error: 'Cross-origin API requests are forbidden.' };
+        }
       }
     } catch {
       return { ok: false, status: 403, error: 'Invalid request origin.' };

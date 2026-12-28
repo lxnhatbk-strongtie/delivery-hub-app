@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { FeedbackApp, FeedbackStatus, makeFeedbackApp } from '@/lib/feedback-apps';
+import { EMAIL_RE, FORBIDDEN_KEYS, PROJECT_KEY_RE, SHEET_ID_RE, normalizeJiraBaseUrl } from '@/lib/validation';
 
 export type StoredSettings = {
   jiraEmail: string;
@@ -30,10 +31,8 @@ const state = globalThis as typeof globalThis & {
 
 const STORE_FILE = path.join(process.cwd(), '.local-settings.json');
 const KEY_HEX_RE = /^[0-9a-f]{64}$/i;
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const STRICT_JIRA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:atlassian\.net|jira\.com)$/i;
 
-function isDiskEnabled() { return process.env.JIRA_LOCAL_NO_DISK !== '1'; }
+function isDiskEnabled() { return isLocalMode() && process.env.JIRA_LOCAL_NO_DISK !== '1'; }
 
 function keyFilePath(): string {
   const baseDir = process.platform === 'win32'
@@ -152,22 +151,8 @@ export type EnvDefaultSettings = {
   teamProfiles: Record<string, TeamProfile>;
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const SHEET_ID_RE = /^\d{6,20}$/;
-const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}$/;
-
 function sanitizeEnvBaseUrl(raw?: string): string {
-  const trimmed = (raw ?? '').trim();
-  if (!trimmed) return '';
-  try {
-    const u = new URL(trimmed);
-    if (u.protocol !== 'https:' || u.username || u.password || u.port || u.search || u.hash) return '';
-    if (u.pathname !== '/' && u.pathname !== '') return '';
-    if (!STRICT_JIRA_HOST_RE.test(u.hostname)) return '';
-    return `https://${u.hostname.toLowerCase()}`;
-  } catch {
-    return '';
-  }
+  return normalizeJiraBaseUrl(raw) ?? '';
 }
 
 function parseEnvSheets(raw?: string): { sheets: ExtraSheet[]; sheetApps: FeedbackApp[] } {
@@ -268,30 +253,43 @@ export function envDefaultSettings(): EnvDefaultSettings {
   return { jiraEmail, baseUrl, pinnedProjects, sheets, sheetApps, teamEmails, teamProfiles };
 }
 export async function readSettings(ownerKey: string): Promise<StoredSettings | null> {
-  if (isLocalMode()) {
-    if (FORBIDDEN_KEYS.has(ownerKey)) return null;
-    return memory().get(ownerKey) ?? null;
-  }
-  throw new Error('Hãy khởi động bản local bằng yarn dev.');
+  if (FORBIDDEN_KEYS.has(ownerKey)) return null;
+  return memory().get(ownerKey) ?? null;
 }
 export async function writeSettings(ownerKey: string, data: SettingsData) {
+  if (FORBIDDEN_KEYS.has(ownerKey)) throw new Error('Owner key không hợp lệ.');
+  const existing = memory().get(ownerKey);
   if (isLocalMode()) {
-    if (FORBIDDEN_KEYS.has(ownerKey)) throw new Error('Owner key không hợp lệ.');
-    memory().set(ownerKey, { tokenEncrypted: null, tokenLast4: null, ...memory().get(ownerKey), ...data, updatedAt: new Date() });
+    memory().set(ownerKey, { tokenEncrypted: null, tokenLast4: null, ...existing, ...data, updatedAt: new Date() });
     flushDisk();
     return;
   }
-  throw new Error('Hãy khởi động bản local bằng yarn dev.');
+  // Cloud mode: JIRA baseUrl/email and API tokens are strictly read-only from env / GCP Secret Manager.
+  const envDefaults = envDefaultSettings();
+  const rest: SettingsData = {
+    jiraEmail: envDefaults.jiraEmail,
+    baseUrl: envDefaults.baseUrl,
+    pinnedProjects: data.pinnedProjects,
+    ...(data.sheets !== undefined ? { sheets: data.sheets } : {}),
+    ...(data.teamEmails !== undefined ? { teamEmails: data.teamEmails } : {}),
+    ...(data.teamProfiles !== undefined ? { teamProfiles: data.teamProfiles } : {}),
+  };
+  memory().set(ownerKey, {
+    ...existing,
+    ...rest,
+    tokenEncrypted: null,
+    tokenLast4: null,
+    smartsheetTokenEncrypted: null,
+    smartsheetTokenLast4: null,
+    updatedAt: new Date(),
+  });
 }
 export async function removeSettingsToken(ownerKey: string, target: 'jira' | 'smartsheet' = 'jira') {
-  if (isLocalMode()) {
-    if (FORBIDDEN_KEYS.has(ownerKey)) return;
-    const row = memory().get(ownerKey);
-    if (row) {
-      memory().set(ownerKey, { ...row, ...(target === 'smartsheet' ? { smartsheetTokenEncrypted: null, smartsheetTokenLast4: null } : { tokenEncrypted: null, tokenLast4: null }), updatedAt: new Date() });
-      flushDisk();
-    }
-    return;
+  if (!isLocalMode()) return;
+  if (FORBIDDEN_KEYS.has(ownerKey)) return;
+  const row = memory().get(ownerKey);
+  if (row) {
+    memory().set(ownerKey, { ...row, ...(target === 'smartsheet' ? { smartsheetTokenEncrypted: null, smartsheetTokenLast4: null } : { tokenEncrypted: null, tokenLast4: null }), updatedAt: new Date() });
+    flushDisk();
   }
-  throw new Error('Hãy khởi động bản local bằng yarn dev.');
 }

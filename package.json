@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/start-local.cjs",
+    "build": "next build",
+    "start": "next start",
     "lint": "eslint .",
     "test:local": "tsx scripts/test-local-store.ts",
     "test:security": "tsx scripts/test-security.ts"

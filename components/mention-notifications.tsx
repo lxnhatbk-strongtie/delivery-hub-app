@@ -1,33 +1,22 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Bell, BellRing, ExternalLink, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { useLanguage } from '@/components/language-provider'
+import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
+import { formatRelativeTime } from '@/lib/format'
 import {
   countUnreadMentionGroups,
   groupMentionsByIssue,
   isMentionGroupUnread,
-  mentionSeenId,
   type Mention,
 } from '@/lib/mention-notifications'
 import { classifyStage, issueUrl } from '@/lib/stages'
-
-const SEEN_KEY = 'jira-mention-seen'
-
-function readSeen(): Set<string> {
-  const raw = window.localStorage.getItem(SEEN_KEY)
-  if (!raw) return new Set()
-  const value: unknown = JSON.parse(raw)
-  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
-    throw new Error('Invalid notification read state')
-  }
-  return new Set(value)
-}
 
 export function MentionNotifications() {
   const { lang } = useLanguage()
@@ -37,51 +26,44 @@ export function MentionNotifications() {
   const [loading, setLoading] = useState(true)
   const [baseUrl, setBaseUrl] = useState('')
   const [mentions, setMentions] = useState<Mention[]>([])
-  const [seen, setSeen] = useState<Set<string>>(new Set())
-  const [seenReady, setSeenReady] = useState(false)
-  const [storageError, setStorageError] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    let alive = true
-    const syncSeen = () => {
-      try {
-        const saved = readSeen()
-        if (alive) { setSeen(saved); setStorageError(false); setSeenReady(true) }
-      } catch {
-        if (alive) { setStorageError(true); setSeenReady(false) }
-      }
-    }
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === SEEN_KEY || event.key === null) syncSeen()
-    }
-    queueMicrotask(syncSeen)
-    window.addEventListener('storage', onStorage)
-    window.addEventListener('jira-mention-seen-updated', syncSeen)
-    return () => {
-      alive = false
-      window.removeEventListener('storage', onStorage)
-      window.removeEventListener('jira-mention-seen-updated', syncSeen)
-    }
-  }, [])
+  const handleStorageError = useCallback(() => {
+    toast.error(vi ? 'Không thể lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to save read state in the browser.')
+  }, [vi])
+
+  const { seen, ready: seenReady, storageError, markRead } = useMentionSeen({
+    strict: true,
+    onError: handleStorageError,
+  })
 
   useEffect(() => {
     let alive = true
     const load = async () => {
       try {
         const data = await fetchJson<{ baseUrl: string; mentions: Mention[] }>('/api/jira/mentions')
-        if (alive) { setBaseUrl(data.baseUrl); setMentions(data.mentions); setError(null) }
+        if (alive) {
+          setBaseUrl(data.baseUrl)
+          setMentions(data.mentions)
+          setError(null)
+        }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'JIRA error')
       } finally {
-        if (alive) { setLoading(false); setNow(Date.now()) }
+        if (alive) {
+          setLoading(false)
+          setNow(Date.now())
+        }
       }
     }
     void load()
     const timer = window.setInterval(load, 60_000)
-    return () => { alive = false; window.clearInterval(timer) }
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
   }, [])
 
   useEffect(() => {
@@ -105,21 +87,6 @@ export function MentionNotifications() {
     () => (unreadOnly ? groups.filter((group) => seenReady && isMentionGroupUnread(group, seen)) : groups),
     [groups, seen, seenReady, unreadOnly],
   )
-
-  const markRead = (items: Mention[]) => {
-    if (!seenReady) return
-    try {
-      const nextSeen = readSeen()
-      items.forEach((mention) => nextSeen.add(mentionSeenId(mention)))
-      window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
-      setSeen(nextSeen)
-      window.dispatchEvent(new CustomEvent('jira-mention-seen-updated'))
-    } catch {
-      setStorageError(true)
-      setSeenReady(false)
-      toast.error(vi ? 'Không thể lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to save read state in the browser.')
-    }
-  }
 
   const unread = seenReady ? countUnreadMentionGroups(groups, seen) : 0
   const label = vi ? 'Thông báo được mention trong Jira' : 'Jira mention notifications'
@@ -157,12 +124,18 @@ export function MentionNotifications() {
           <div className="border-b px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-semibold">{vi ? 'Thông báo mention' : 'Mention notifications'}</div>
-              <button type="button" onClick={() => markRead(mentions)} disabled={!seenReady || unread === 0}
-                className="text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline">
+              <button
+                type="button"
+                onClick={() => markRead(mentions)}
+                disabled={!seenReady || unread === 0}
+                className="text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+              >
                 {vi ? 'Đánh dấu tất cả đã đọc' : 'Mark all as read'}
               </button>
             </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">{vi ? 'Tìm trong tối đa 50 issue cập nhật 30 ngày qua' : 'Searches up to 50 issues updated in the last 30 days'}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
+              {vi ? 'Tìm trong tối đa 50 issue cập nhật 30 ngày qua' : 'Searches up to 50 issues updated in the last 30 days'}
+            </div>
             <div className="mt-2 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -184,7 +157,11 @@ export function MentionNotifications() {
             </div>
           </div>
           {error && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{error}</div>}
-          {storageError && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{vi ? 'Không thể đọc hoặc lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to read or save read state in the browser.'}</div>}
+          {storageError && (
+            <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">
+              {vi ? 'Không thể đọc hoặc lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to read or save read state in the browser.'}
+            </div>
+          )}
           <div className="max-h-[420px] overflow-y-auto">
             {loading ? (
               <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
@@ -193,28 +170,23 @@ export function MentionNotifications() {
             ) : visibleGroups.length === 0 && !error ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                 {unreadOnly && groups.length > 0
-                  ? (vi ? 'Không có thông báo chưa đọc.' : 'No unread notifications.')
-                  : (vi ? 'Chưa có mention mới.' : 'No mentions yet.')}
+                  ? vi ? 'Không có thông báo chưa đọc.' : 'No unread notifications.'
+                  : vi ? 'Chưa có mention mới.' : 'No mentions yet.'}
               </div>
             ) : visibleGroups.map((group) => {
               const mention = group.latest
               const isUnread = seenReady && isMentionGroupUnread(group, seen)
-              const created = mention.created ? Date.parse(mention.created) : NaN
-              const minutes = Number.isFinite(created) ? Math.max(0, Math.floor((now - created) / 60_000)) : null
-              const hours = minutes === null ? null : Math.floor(minutes / 60)
-              const days = hours === null ? null : Math.floor(hours / 24)
-              const elapsed = minutes === null ? null : days !== null && days >= 1
-                ? (vi ? `${days} ngày trước` : `${days} ${days === 1 ? 'day' : 'days'} ago`)
-                : hours !== null && hours >= 1
-                  ? (vi ? `${hours} giờ trước` : `${hours}h ago`)
-                  : (vi ? `${minutes} phút trước` : `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`)
+              const elapsed = formatRelativeTime(mention.created, now, vi)
               return (
                 <a
                   key={group.key}
                   href={issueUrl(baseUrl, mention.key)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => { markRead(group.mentions); setOpen(false) }}
+                  onClick={() => {
+                    markRead(group.mentions)
+                    setOpen(false)
+                  }}
                   className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
                 >
                   <div className={`mt-1 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-primary' : 'bg-transparent'}`} />
@@ -236,7 +208,7 @@ export function MentionNotifications() {
                           {vi ? `${group.count} lượt mention` : `${group.count} mentions`}
                         </span>
                       )}
-                      {elapsed !== null && <span className="text-[11px] text-muted-foreground">{elapsed}</span>}
+                      {elapsed && <span className="text-[11px] text-muted-foreground">{elapsed}</span>}
                     </div>
                   </div>
                 </a>

@@ -1,7 +1,8 @@
 import { FeedbackApp as AppDef, FeedbackStatus, classifyFeedback, makeFeedbackApp } from '@/lib/feedback-apps'
 import { decrypt, getOwnerKey } from '@/lib/jira'
-import { envDefaultSettings, envSmartsheetToken, readSettings } from '@/lib/settings-store'
+import { envDefaultSettings, envSmartsheetToken, isLocalMode, readSettings } from '@/lib/settings-store'
 import { safeHttpUrl } from '@/lib/stages'
+import { SHEET_ID_RE } from '@/lib/validation'
 
 export type FeedbackAttachment = { id: string; name: string; sizeKb: number | null; mime: string }
 
@@ -54,7 +55,6 @@ const FIELDS: Record<string, RegExp> = {
 const CACHE_MS = 5 * 60 * 1000
 const MAX_CACHE = 200
 const SMARTSHEET_TIMEOUT_MS = 20_000
-const SHEET_ID_RE = /^\d{6,20}$/
 const ATTACHMENT_ID_RE = /^[1-9]\d{0,19}$/
 const ALLOWED_ATTACHMENT_HOST_RE = /(?:^|\.)(?:smartsheet\.com|amazonaws\.com|s3[.-][a-z0-9-]+\.amazonaws\.com)$/i
 
@@ -90,7 +90,7 @@ export function clearSmartsheetCacheFor(ownerKey: string): void {
 async function getSmartsheetConfig(explicitOwner?: string): Promise<SmartsheetConfig> {
   const ownerKey = explicitOwner ?? (await getOwnerKey())
   const row = await readSettings(ownerKey).catch(() => null)
-  const saved = decrypt(row?.smartsheetTokenEncrypted)
+  const saved = isLocalMode() ? decrypt(row?.smartsheetTokenEncrypted) : null
   const token = saved || envSmartsheetToken() || null
   const envApps = envDefaultSettings().sheetApps
   let apps: (AppDef & { custom?: boolean })[]

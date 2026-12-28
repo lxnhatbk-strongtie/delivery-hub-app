@@ -18,8 +18,35 @@ export type MentionGroup = {
   mentions: Mention[]
 }
 
+export const MENTION_SEEN_KEY = 'jira-mention-seen'
+export const MENTION_SEEN_EVENT = 'jira-mention-seen-updated'
+
 export function mentionSeenId(mention: Pick<Mention, 'key' | 'id'>): string {
   return `${mention.key}:${mention.id}`
+}
+
+export function readMentionSeen(strict = false): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(MENTION_SEEN_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) {
+      return new Set(parsed)
+    }
+    if (strict) throw new Error('Invalid notification read state')
+  } catch (err) {
+    if (strict) throw err
+  }
+  return new Set()
+}
+
+export function writeMentionSeen(next: ReadonlySet<string>, strict = false): void {
+  try {
+    window.localStorage.setItem(MENTION_SEEN_KEY, JSON.stringify(Array.from(next)))
+    window.dispatchEvent(new CustomEvent(MENTION_SEEN_EVENT))
+  } catch (err) {
+    if (strict) throw err
+  }
 }
 
 function compareCreatedDesc(a: Mention, b: Mention): number {

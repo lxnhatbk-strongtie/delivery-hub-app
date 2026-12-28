@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import {
   AtSign,
@@ -12,6 +12,7 @@ import {
   FileText,
   Globe,
   LayoutDashboard,
+  LogOut,
   MessageSquareText,
   Moon,
   PanelLeftClose,
@@ -28,6 +29,7 @@ import { SmartsheetNotifications } from '@/components/smartsheet-notifications'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useLanguage } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
+import { initialsOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const SIDEBAR_KEY = 'delivery-hub-sidebar-collapsed'
@@ -45,19 +47,27 @@ function isActive(pathname: string, href: string): boolean {
   return pathname.startsWith(href)
 }
 
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || ''
-}
-
 function AccountPreferencesMenu() {
+  const router = useRouter()
   const me = useMe()
   const { lang, setLang } = useLanguage()
   const { resolvedTheme, setTheme } = useTheme()
   const [open, setOpen] = useState(false)
+  const [isCloudMode, setIsCloudMode] = useState(false)
   const vi = lang === 'vi'
   const isDark = resolvedTheme === 'dark'
-  const abbr = me ? initialsOf(me) : ''
+  const abbr = me ? initialsOf(me, '') : ''
+
+  useEffect(() => {
+    let alive = true
+    fetch('/api/health', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { mode?: string } | null) => {
+        if (alive && d?.mode === 'cloud') setIsCloudMode(true)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -169,6 +179,28 @@ function AccountPreferencesMenu() {
             <Settings className="h-3.5 w-3.5 text-muted-foreground" />
             {vi ? 'Cài đặt kết nối' : 'Connection Settings'}
           </Link>
+          {isCloudMode && (
+            <button
+              type="button"
+              onClick={async () => {
+                setOpen(false)
+                try {
+                  await fetch('/api/auth/logout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}',
+                  })
+                } finally {
+                  router.replace('/login')
+                  router.refresh()
+                }
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-destructive transition-colors hover:bg-destructive/10"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              {vi ? 'Đăng xuất' : 'Sign out'}
+            </button>
+          )}
         </div>
       </PopoverContent>
     </Popover>
@@ -203,6 +235,10 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const projectMatch = /^\/project\/([^/]+)/.exec(pathname)
   const projectKey = projectMatch ? decodeURIComponent(projectMatch[1]) : null
   const isMentionsInbox = pathname.startsWith('/my-work')
+
+  if (pathname === '/login') {
+    return <>{children}</>
+  }
 
   const sidebar = (
     <div className="flex h-full flex-col">

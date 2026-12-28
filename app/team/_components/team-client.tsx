@@ -12,6 +12,7 @@ import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { fetchJson } from '@/lib/api-client'
+import { formatTimeShort, formatTimestamp, initialsOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { fmtVN, todayVN } from '@/lib/week'
 
@@ -42,8 +43,8 @@ function daysUntil(date: string, today: string): number {
   return Math.round((Date.parse(date) - Date.parse(today)) / 86400000)
 }
 
-function activeDays(iso: string | null, now: Date): number | null {
-  if (!iso) return null
+function activeDays(iso: string | null, now: Date | null): number | null {
+  if (!iso || !now) return null
   return Math.floor((now.getTime() - Date.parse(iso)) / 86400000)
 }
 
@@ -61,11 +62,6 @@ function ago(d: number | null, vi: boolean): string {
   return vi ? `${d} ngày trước` : `${d}d ago`
 }
 
-function initials(name: string): string {
-  const p = name.replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean)
-  return ((p[0]?.[0] ?? '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase() || '?'
-}
-
 function Avatar({ m, size = 'md' }: { m: Member; size?: 'sm' | 'md' }) {
   const [bad, setBad] = useState(false)
   const cls = size === 'sm' ? 'h-8 w-8 text-xs' : 'h-11 w-11 text-sm'
@@ -73,7 +69,7 @@ function Avatar({ m, size = 'md' }: { m: Member; size?: 'sm' | 'md' }) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={m.avatar} alt={m.name} className={cn('shrink-0 rounded-full object-cover', cls)} onError={() => setBad(true)} />
   }
-  return <div className={cn('flex shrink-0 items-center justify-center rounded-full bg-primary/15 font-semibold text-primary', cls)}>{initials(m.name)}</div>
+  return <div className={cn('flex shrink-0 items-center justify-center rounded-full bg-primary/15 font-semibold text-primary', cls)}>{initialsOf(m.name)}</div>
 }
 
 function WorkloadBar({ m, vi }: { m: Member; vi: boolean }) {
@@ -124,7 +120,7 @@ function WorkloadBar({ m, vi }: { m: Member; vi: boolean }) {
   )
 }
 
-function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boolean; now: Date; today: string; baseUrl: string; onOpenDetail: (key: string) => void }) {
+function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boolean; now: Date | null; today: string; baseUrl: string; onOpenDetail: (key: string) => void }) {
   const notFound = !m.accountId
   const tz = tzOf(m.location)
   const actDays = activeDays(m.lastActive, now)
@@ -151,7 +147,7 @@ function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boo
           {(m.location || tz) && (
             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               {m.location && <span>{m.location}</span>}
-              {tz && <span className="inline-flex items-center gap-0.5" title={tz}><Clock className="h-3 w-3" />{localTime(tz, now, vi)}</span>}
+              {tz && now && <span className="inline-flex items-center gap-0.5" title={tz}><Clock className="h-3 w-3" />{localTime(tz, now, vi)}</span>}
             </div>
           )}
         </div>
@@ -432,8 +428,13 @@ export function TeamClient() {
   const [view, setView] = useState<ViewMode>('workload')
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null)
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t) }, [])
+  const [now, setNow] = useState<Date | null>(null)
+  useEffect(() => {
+    const sync = () => setNow(new Date())
+    queueMicrotask(sync)
+    const t = setInterval(sync, 60000)
+    return () => clearInterval(t)
+  }, [])
   const today = todayVN()
 
   const load = useCallback(() => {
@@ -499,8 +500,8 @@ export function TeamClient() {
               <Input value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm thành viên' : 'Search team members'} placeholder={vi ? 'Tìm thành viên, chức danh, dự án...' : 'Search member, title, project...'} className="w-64 pl-8" />
             </div>
             {fetchedAt && (
-              <span className="hidden text-xs text-muted-foreground sm:inline" title={fetchedAt.toLocaleString()}>
-                {vi ? 'Lúc' : 'At'} {fetchedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              <span className="hidden text-xs text-muted-foreground sm:inline" title={formatTimestamp(fetchedAt, lang)}>
+                {vi ? 'Lúc' : 'At'} {formatTimeShort(fetchedAt, lang)}
               </span>
             )}
             <RefreshButton onRefresh={load} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />

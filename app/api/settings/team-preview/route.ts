@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 import { errorResponse, getJiraConfig, listProjects, teamProjectKeys } from '@/lib/jira';
+import { EMAIL_RE } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Shows which projects a list of team emails resolves to, without saving anything.
 export async function POST(req: Request) {

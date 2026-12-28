@@ -39,6 +39,7 @@ export type Settings = {
   configured: boolean;
   source: 'db' | 'env' | 'memory' | 'none';
   localMode?: boolean;
+  cloudMode?: boolean;
   jiraEmail: string;
   baseUrl: string;
   tokenLast4: string | null;

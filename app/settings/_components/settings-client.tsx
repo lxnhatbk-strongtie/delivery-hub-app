@@ -11,10 +11,10 @@ import { LoadingState } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson, Settings } from '@/lib/api-client'
 import { buildEnvTemplate } from '@/lib/env-import'
+import { EMAIL_RE, SHEET_ID_RE } from '@/lib/validation'
 import { cn } from '@/lib/utils'
 import { AppliedEnvPayload, EnvImportModal } from './env-import-modal'
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 type Profiles = Record<string, { title?: string; location?: string }>
 const parseTeam = (v: string): { emails: string[]; profiles: Profiles } => {
   const emails: string[] = []
@@ -162,7 +162,7 @@ export function SettingsClient() {
   const parsedTeam = useMemo(() => parseTeam(teamText), [teamText])
   const emails = parsedTeam.emails
   const badEmails = useMemo(() => emails.filter((e) => !EMAIL_RE.test(e)), [emails])
-  const sheetIdBad = (s: { sheetId: string }) => s.sheetId !== '' && !/^\d{6,20}$/.test(s.sheetId)
+  const sheetIdBad = (s: { sheetId: string }) => s.sheetId !== '' && !SHEET_ID_RE.test(s.sheetId)
 
   const jiraDirty = !!settings && (token.trim() !== '' || email !== settings.jiraEmail || baseUrl !== settings.baseUrl)
   const ssDirty = !!settings && (ssToken.trim() !== '' || JSON.stringify(sheets.filter((s) => s.sheetId)) !== JSON.stringify(settings.sheets ?? []))
@@ -277,6 +277,7 @@ export function SettingsClient() {
 
   if (!settings) return <LoadingState label={vi ? 'Đang tải cài đặt...' : 'Loading settings...'} />
 
+  const cloudMode = !!settings.cloudMode
   const ssSaved = settings.smartsheetSource === 'saved'
   const ssEnv = settings.smartsheetSource === 'env'
   const ssConfigured = ssSaved || ssEnv
@@ -300,15 +301,17 @@ export function SettingsClient() {
               <Download className="mr-1.5 h-3.5 w-3.5" />
               {vi ? 'Xuất file mẫu' : 'Export Template'}
             </Button>
-            <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
-              <FileUp className="mr-1.5 h-3.5 w-3.5" />
-              {vi ? 'Nhập từ .env' : 'Import .env'}
-            </Button>
+            {!cloudMode && (
+              <Button type="button" size="sm" onClick={() => setImportOpen(true)}>
+                <FileUp className="mr-1.5 h-3.5 w-3.5" />
+                {vi ? 'Nhập từ .env' : 'Import .env'}
+              </Button>
+            )}
           </>
         }
       />
 
-      {!settings.configured && (
+      {!settings.configured && !cloudMode && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
           <div className="flex items-center gap-2.5">
             <FileUp className="h-4 w-4 shrink-0 text-primary" />
@@ -365,8 +368,10 @@ export function SettingsClient() {
           badge={settings.configured ? <Badge tone="ok">{vi ? 'Đã kết nối' : 'Configured'}{settings.tokenLast4 ? ` ••••${settings.tokenLast4}` : ''}</Badge> : <Badge tone="warn">{vi ? 'Chưa có token' : 'No token'}</Badge>}
           footer={
             <>
-              <Button type="submit" loading={busy === 'jira'} disabled={!jiraDirty}><Save className="mr-2 h-4 w-4" />{vi ? 'Lưu' : 'Save'}</Button>
-              <Button type="button" variant="outline" onClick={testJira} loading={busy === 'test-jira'}><PlugZap className="mr-2 h-4 w-4" />{vi ? 'Kiểm tra kết nối' : 'Test connection'}</Button>
+              {!cloudMode && (
+                <Button type="submit" loading={busy === 'jira'} disabled={!jiraDirty}><Save className="mr-2 h-4 w-4" />{vi ? 'Lưu' : 'Save'}</Button>
+              )}
+              <Button type="button" variant={cloudMode ? 'default' : 'outline'} onClick={testJira} loading={busy === 'test-jira'}><PlugZap className="mr-2 h-4 w-4" />{vi ? 'Kiểm tra kết nối' : 'Test connection'}</Button>
             </>
           }
         >
@@ -375,44 +380,62 @@ export function SettingsClient() {
               <Label htmlFor="baseUrl">JIRA URL</Label>
               <div className="relative">
                 <Globe className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="baseUrl" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://your-domain.atlassian.net" className="pl-10" required />
+                <Input id="baseUrl" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://your-domain.atlassian.net" className="pl-10" readOnly={cloudMode} disabled={cloudMode} required />
               </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="email">{vi ? 'Email đăng nhập JIRA' : 'JIRA account email'}</Label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" className="pl-10" required />
+                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" className="pl-10" readOnly={cloudMode} disabled={cloudMode} required />
               </div>
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="token">API token {settings.tokenLast4 && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <TokenInput id="token" value={token} onChange={setToken} show={showToken} onToggle={() => setShowToken((v) => !v)} lang={lang}
-                  placeholder={settings.tokenLast4 ? `••••••••${settings.tokenLast4}` : (vi ? 'Dán API token vào đây' : 'Paste your API token here')} />
-              </div>
-              {(settings.source === 'db' || settings.source === 'memory') && (
-                confirmRemove === 'jira' ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-jira'} onClick={() => remove('jira')}>
-                      {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
-                      {vi ? 'Hủy' : 'Cancel'}
-                    </Button>
+            <Label htmlFor="token">API token {!cloudMode && settings.tokenLast4 && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
+            {cloudMode ? (
+              <div className="flex items-start gap-2.5 rounded-md border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <div className="font-medium text-foreground">
+                    {vi ? 'Quản lý qua GCP Secret Manager (Chỉ đọc)' : 'Managed via GCP Secret Manager (Read-only)'}
                   </div>
-                ) : (
-                  <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('jira')}>
-                    <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
-                  </Button>
-                )
-              )}
-            </div>
-            <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-              {vi ? 'Tạo API token tại Atlassian' : 'Create an API token on Atlassian'} <ExternalLink className="h-3 w-3" />
-            </a>
+                  <p className="mt-0.5">
+                    {vi
+                      ? 'Trên Cloud Run, JIRA_API_TOKEN được gắn chỉ đọc từ Secret Manager và không thể chỉnh sửa từ trình duyệt. Bạn vẫn có thể bấm "Kiểm tra kết nối".'
+                      : 'On Cloud Run, JIRA_API_TOKEN is mounted read-only from Secret Manager and cannot be edited from the browser. You can still click "Test connection".'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <TokenInput id="token" value={token} onChange={setToken} show={showToken} onToggle={() => setShowToken((v) => !v)} lang={lang}
+                      placeholder={settings.tokenLast4 ? `••••••••${settings.tokenLast4}` : (vi ? 'Dán API token vào đây' : 'Paste your API token here')} />
+                  </div>
+                  {(settings.source === 'db' || settings.source === 'memory') && (
+                    confirmRemove === 'jira' ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-jira'} onClick={() => remove('jira')}>
+                          {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
+                          {vi ? 'Hủy' : 'Cancel'}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('jira')}>
+                        <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
+                      </Button>
+                    )
+                  )}
+                </div>
+                <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                  {vi ? 'Tạo API token tại Atlassian' : 'Create an API token on Atlassian'} <ExternalLink className="h-3 w-3" />
+                </a>
+              </>
+            )}
           </div>
           <ResultBox r={jiraResult} />
         </Section>
@@ -429,7 +452,7 @@ export function SettingsClient() {
           badge={ssSaved
             ? <Badge tone="ok">{vi ? 'Token riêng' : 'Own token'} ••••{settings.smartsheetLast4}</Badge>
             : ssEnv
-              ? <Badge tone="ok">{vi ? 'Từ .env.local' : 'From .env.local'}{settings.smartsheetLast4 ? ` ••••${settings.smartsheetLast4}` : ''}</Badge>
+              ? <Badge tone="ok">{cloudMode ? 'Secret Manager' : (vi ? 'Từ .env.local' : 'From .env.local')}{settings.smartsheetLast4 ? ` ••••${settings.smartsheetLast4}` : ''}</Badge>
               : <Badge tone="warn">{vi ? 'Chưa có token' : 'No token'}</Badge>}
           footer={
             <>
@@ -439,33 +462,51 @@ export function SettingsClient() {
           }
         >
           <div className="space-y-2">
-            <Label htmlFor="ssToken">API token {ssConfigured && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <TokenInput id="ssToken" value={ssToken} onChange={setSsToken} show={showSsToken} onToggle={() => setShowSsToken((v) => !v)} lang={lang}
-                  placeholder={ssConfigured && settings.smartsheetLast4 ? `••••••••${settings.smartsheetLast4}` : (vi ? 'Dán Smartsheet API token vào đây' : 'Paste your Smartsheet API token here')} />
-              </div>
-              {ssSaved && (
-                confirmRemove === 'smartsheet' ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-smartsheet'} onClick={() => remove('smartsheet')}>
-                      {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
-                    </Button>
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
-                      {vi ? 'Hủy' : 'Cancel'}
-                    </Button>
+            <Label htmlFor="ssToken">API token {!cloudMode && ssConfigured && <span className="font-normal text-muted-foreground">{vi ? '(để trống nếu giữ token hiện tại)' : '(leave blank to keep current token)'}</span>}</Label>
+            {cloudMode ? (
+              <div className="flex items-start gap-2.5 rounded-md border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <div className="font-medium text-foreground">
+                    {vi ? 'Quản lý qua GCP Secret Manager (Chỉ đọc)' : 'Managed via GCP Secret Manager (Read-only)'}
                   </div>
-                ) : (
-                  <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('smartsheet')}>
-                    <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
-                  </Button>
-                )
-              )}
-            </div>
-            <a href="https://help.smartsheet.com/articles/2482389-generate-API-key" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-              {vi ? 'Tạo API token tại Smartsheet' : 'Create an API token on Smartsheet'} <ExternalLink className="h-3 w-3" />
-            </a>
-            {!ssConfigured && <p className="text-xs text-muted-foreground">{vi ? 'Chưa có token — nhập token tại đây hoặc cấu hình SMARTSHEET_TOKEN trong .env.local.' : 'No token yet — enter one here or configure SMARTSHEET_TOKEN in .env.local.'}</p>}
+                  <p className="mt-0.5">
+                    {vi
+                      ? 'Trên Cloud Run, SMARTSHEET_TOKEN được gắn chỉ đọc từ Secret Manager và không thể chỉnh sửa từ trình duyệt.'
+                      : 'On Cloud Run, SMARTSHEET_TOKEN is mounted read-only from Secret Manager and cannot be edited from the browser.'}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <TokenInput id="ssToken" value={ssToken} onChange={setSsToken} show={showSsToken} onToggle={() => setShowSsToken((v) => !v)} lang={lang}
+                      placeholder={ssConfigured && settings.smartsheetLast4 ? `••••••••${settings.smartsheetLast4}` : (vi ? 'Dán Smartsheet API token vào đây' : 'Paste your Smartsheet API token here')} />
+                  </div>
+                  {ssSaved && (
+                    confirmRemove === 'smartsheet' ? (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button type="button" variant="destructive" size="sm" loading={busy === 'remove-smartsheet'} onClick={() => remove('smartsheet')}>
+                          {vi ? 'Xác nhận xóa?' : 'Confirm remove?'}
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemove(null)}>
+                          {vi ? 'Hủy' : 'Cancel'}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button type="button" variant="outline" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setConfirmRemove('smartsheet')}>
+                        <Trash2 className="mr-2 h-4 w-4" />{vi ? 'Xóa token' : 'Remove token'}
+                      </Button>
+                    )
+                  )}
+                </div>
+                <a href="https://help.smartsheet.com/articles/2482389-generate-API-key" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                  {vi ? 'Tạo API token tại Smartsheet' : 'Create an API token on Smartsheet'} <ExternalLink className="h-3 w-3" />
+                </a>
+                {!ssConfigured && <p className="text-xs text-muted-foreground">{vi ? 'Chưa có token — nhập token tại đây hoặc cấu hình SMARTSHEET_TOKEN trong .env.local.' : 'No token yet — enter one here or configure SMARTSHEET_TOKEN in .env.local.'}</p>}
+              </>
+            )}
           </div>
           <ResultBox r={ssResult} />
 

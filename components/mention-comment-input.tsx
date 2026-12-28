@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2 } from 'lucide-react'
+import { initialsOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export type MentionChoice = {
@@ -39,11 +40,6 @@ function findMentionTrigger(text: string, caret: number): { start: number; query
   const query = before.slice(at + 1)
   if (query.length > 40 || /[\r\n]/.test(query)) return null
   return { start: at, query }
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
 }
 
 export function MentionCommentInput({
@@ -295,7 +291,7 @@ export function MentionCommentInput({
                     <img src={u.avatar} alt={u.name} className="h-5 w-5 shrink-0 rounded-full object-cover" />
                   ) : (
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
-                      {initials(u.name)}
+                      {initialsOf(u.name)}
                     </span>
                   )}
                   <span className="min-w-0 flex-1">

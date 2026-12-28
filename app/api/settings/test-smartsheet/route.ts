@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { envSmartsheetToken, readSettings } from '@/lib/settings-store';
+import { envSmartsheetToken, isLocalMode, readSettings } from '@/lib/settings-store';
 import { decrypt, errorResponse, getOwnerKey } from '@/lib/jira';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +11,10 @@ export async function POST(req: Request) {
     if (body !== null && (typeof body !== 'object' || Array.isArray(body))) {
       return NextResponse.json({ error: 'Dữ liệu không hợp lệ.' }, { status: 400 });
     }
+    const cloudMode = !isLocalMode();
     const row = await readSettings(await getOwnerKey());
-    const provided = typeof body?.apiToken === 'string' ? body.apiToken.trim() : '';
-    const token = (provided || decrypt(row?.smartsheetTokenEncrypted) || envSmartsheetToken() || '').trim();
+    const provided = cloudMode ? '' : (typeof body?.apiToken === 'string' ? body.apiToken.trim() : '');
+    const token = (cloudMode ? (envSmartsheetToken() || '') : (provided || decrypt(row?.smartsheetTokenEncrypted) || envSmartsheetToken() || '')).trim();
     if (!token) return NextResponse.json({ error: 'Chưa có Smartsheet token để kiểm tra.' }, { status: 400 });
     const res = await fetch('https://api.smartsheet.com/2.0/users/me', {
       headers: { Authorization: `Bearer ${token}` },

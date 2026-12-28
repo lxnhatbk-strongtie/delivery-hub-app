@@ -61,3 +61,6 @@ npx tsc --noEmit
 ```
 
 Xem thêm hướng dẫn chi tiết về tính năng, bảo mật API và xử lý lỗi trong [README_LOCAL.md](./README_LOCAL.md).
+
+### 6. Triển khai lên Google Cloud Run (Miễn phí)
+Để chạy ứng dụng trên Google Cloud Run với **Google Sign-In** (khóa theo `ALLOWED_EMAILS`) và **GCP Secret Manager** (API token chỉ đọc), xem hướng dẫn từng bước trong [DEPLOY_CLOUD_RUN.md](./DEPLOY_CLOUD_RUN.md).

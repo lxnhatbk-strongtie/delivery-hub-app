@@ -1,0 +1,15 @@
+node_modules
+.next
+.git
+.env
+.env.*
+*.env
+*.key
+*.pem
+.local-settings.json
+.local-settings.json*
+.shots
+*.log
+*.tsbuildinfo
+Start-Delivery-Hub.bat
+tmp

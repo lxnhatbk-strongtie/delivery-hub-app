@@ -10,34 +10,35 @@ import {
   Loader2,
   Mail,
   MailOpen,
-  MessageSquare,
   PanelRightOpen,
-  Reply,
   Search,
-  Send,
-  SmilePlus,
   Tag,
   User,
-  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RefreshButton } from '@/components/refresh-button'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
-import { MentionCommentInput } from '@/components/mention-comment-input'
+import {
+  IssueCommentForm,
+  IssueCommentsList,
+  useIssueComments,
+  type IssueCommentItem,
+  type ReactionMap,
+} from '@/components/issue-comments-thread'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
-import { useLanguage, type Lang } from '@/components/language-provider'
+import { useLanguage } from '@/components/language-provider'
+import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
+import { formatRelativeTime, formatTimeShort } from '@/lib/format'
 import {
   countUnreadMentionGroups,
   groupMentionsByIssue,
   isMentionGroupUnread,
-  mentionSeenId,
   type Mention,
   type MentionGroup,
 } from '@/lib/mention-notifications'
@@ -45,14 +46,7 @@ import { classifyStage, issueUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
 
-const SEEN_KEY = 'jira-mention-seen'
-const SEEN_EVENT = 'jira-mention-seen-updated'
-const REACTION_EMOJIS = ['👍', '❤️', '🎉', '👀', '✅', '🔥'] as const
-
 type InboxFilter = 'all' | 'unread' | 'open'
-type ReactionUser = { id: string; name: string }
-type ReactionMap = Record<string, ReactionUser[]>
-type ReplyTarget = { id: string; author: string; authorAccountId?: string | null; excerpt: string }
 
 type IssueDetail = {
   key: string
@@ -69,65 +63,9 @@ type IssueDetail = {
   updated: string | null
   fixVersions: string[]
   parent: { key: string; summary: string } | null
-  comments: {
-    id: string
-    author: string
-    authorAccountId?: string | null
-    avatar: string | null
-    created: string
-    body: string
-    bodyAdf?: AdfNode | null
-    reactions?: ReactionMap
-  }[]
+  comments: IssueCommentItem[]
   currentUserAccountId?: string | null
   baseUrl: string
-}
-
-function readSeen(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(SEEN_KEY)
-    if (!raw) return new Set()
-    const parsed: unknown = JSON.parse(raw)
-    if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) return new Set(parsed)
-  } catch {
-    // ignore storage errors
-  }
-  return new Set()
-}
-
-function writeSeen(next: Set<string>) {
-  try {
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(next)))
-    window.dispatchEvent(new CustomEvent(SEEN_EVENT))
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function fmtRelative(iso: string | null, now: number, vi: boolean): string {
-  if (!iso) return ''
-  const ts = Date.parse(iso)
-  if (!Number.isFinite(ts)) return ''
-  const mins = Math.max(0, Math.floor((now - ts) / 60_000))
-  const hours = Math.floor(mins / 60)
-  const days = Math.floor(hours / 24)
-  if (days >= 1) return vi ? `${days} ngày trước` : `${days}d ago`
-  if (hours >= 1) return vi ? `${hours} giờ trước` : `${hours}h ago`
-  if (mins >= 1) return vi ? `${mins} phút trước` : `${mins}m ago`
-  return vi ? 'vừa xong' : 'just now'
-}
-
-function fmtDateTime(iso: string, lang: Lang): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (!Number.isFinite(d.getTime())) return fmtVN(iso.slice(0, 10))
-  const time = d.toLocaleTimeString(lang === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
-  return `${fmtVN(iso.slice(0, 10))} · ${time}`
-}
-
-function authorInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?'
 }
 
 export function MyWorkClient() {
@@ -139,27 +77,19 @@ export function MyWorkClient() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [fetchedAt, setFetchedAt] = useState<Date | null>(null)
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(0)
 
-  const [seen, setSeen] = useState<Set<string>>(new Set())
+  const { seen, markRead, toggleGroupRead } = useMentionSeen()
   const [filter, setFilter] = useState<InboxFilter>('all')
   const [projectFilter, setProjectFilter] = useState('')
   const [q, setQ] = useState('')
 
-  // Selected thread for right-hand detail panel (desktop) and drawer (mobile)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [mobileDrawerKey, setMobileDrawerKey] = useState<string | null>(null)
 
   const [detail, setDetail] = useState<IssueDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
-  const [comment, setComment] = useState('')
-  const [commentMentions, setCommentMentions] = useState<{ accountId: string; name: string }[]>([])
-  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null)
-  const [focusTick, setFocusTick] = useState(0)
-  const [sending, setSending] = useState(false)
-  const [reactingKey, setReactingKey] = useState<string | null>(null)
-  const [pickerCommentId, setPickerCommentId] = useState<string | null>(null)
 
   const loadMentions = useCallback(async () => {
     setLoading(true)
@@ -192,22 +122,14 @@ export function MyWorkClient() {
 
   useEffect(() => {
     let alive = true
-    const syncSeen = () => { if (alive) setSeen(readSeen()) }
     queueMicrotask(() => {
       if (!alive) return
-      syncSeen()
+      setNow(Date.now())
       void loadMentions()
     })
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === SEEN_KEY || e.key === null) syncSeen()
-    }
-    window.addEventListener('storage', onStorage)
-    window.addEventListener(SEEN_EVENT, syncSeen)
     const tick = window.setInterval(() => setNow(Date.now()), 60_000)
     return () => {
       alive = false
-      window.removeEventListener('storage', onStorage)
-      window.removeEventListener(SEEN_EVENT, syncSeen)
       window.clearInterval(tick)
     }
   }, [loadMentions])
@@ -255,122 +177,55 @@ export function MyWorkClient() {
     [activeGroup],
   )
 
+  const updateReactions = useCallback((commentId: string, reactions: ReactionMap) => {
+    setDetail((cur) =>
+      cur
+        ? {
+            ...cur,
+            comments: cur.comments.map((c) => (c.id === commentId ? { ...c, reactions } : c)),
+          }
+        : cur,
+    )
+  }, [])
+
+  const replySuccessMsg = useCallback(
+    (key: string) => (vi ? `Đã gửi phản hồi vào ${key}` : `Reply posted to ${key}`),
+    [vi],
+  )
+
+  const commentsState = useIssueComments({
+    issueKey: activeKey,
+    vi,
+    successMessage: replySuccessMsg,
+    onCommentPosted: loadDetail,
+    onReactionsUpdated: updateReactions,
+  })
+
   useEffect(() => {
     if (!activeKey) {
-      queueMicrotask(() => { setDetail(null); setDetailError(null) })
+      queueMicrotask(() => {
+        setDetail(null)
+        setDetailError(null)
+      })
       return
     }
     let alive = true
     queueMicrotask(() => {
-      if (!alive) return
-      setReplyTo(null)
-      setComment('')
-      setCommentMentions([])
-      setPickerCommentId(null)
-      void loadDetail(activeKey)
+      if (alive) void loadDetail(activeKey)
     })
     return () => { alive = false }
   }, [activeKey, loadDetail])
 
-  const markGroupRead = (group: MentionGroup) => {
-    const next = readSeen()
-    group.mentions.forEach((m) => next.add(mentionSeenId(m)))
-    writeSeen(next)
-    setSeen(next)
-  }
-
-  const toggleGroupRead = (group: MentionGroup) => {
-    const next = readSeen()
-    const unread = isMentionGroupUnread(group, next)
-    if (unread) {
-      group.mentions.forEach((m) => next.add(mentionSeenId(m)))
-    } else {
-      group.mentions.forEach((m) => next.delete(mentionSeenId(m)))
-    }
-    writeSeen(next)
-    setSeen(next)
-  }
-
   const markAllRead = () => {
-    const next = readSeen()
-    mentions.forEach((m) => next.add(mentionSeenId(m)))
-    writeSeen(next)
-    setSeen(next)
+    markRead(mentions)
     toast.success(vi ? 'Đã đánh dấu tất cả @mentions là đã đọc.' : 'Marked all @mentions as read.')
   }
 
   const selectGroup = (group: MentionGroup) => {
     setSelectedKey(group.key)
-    markGroupRead(group)
+    markRead(group.mentions)
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setMobileDrawerKey(group.key)
-    }
-  }
-
-  const startReply = (c: IssueDetail['comments'][number]) => {
-    const excerpt = c.body.replace(/\s+/g, ' ').trim().slice(0, 140)
-    setReplyTo({ id: c.id, author: c.author, authorAccountId: c.authorAccountId, excerpt })
-    const mentionToken = `@${c.author} `
-    if (c.authorAccountId) {
-      setCommentMentions((prev) =>
-        prev.some((x) => x.accountId === c.authorAccountId)
-          ? prev
-          : [...prev, { accountId: c.authorAccountId!, name: c.author }],
-      )
-    }
-    setComment((prev) => (prev.trim().startsWith(`@${c.author}`) ? prev : `${mentionToken}${prev}`))
-    setFocusTick((t) => t + 1)
-  }
-
-  const toggleReaction = async (commentId: string, emoji: string) => {
-    if (!activeKey) return
-    const k = `${commentId}:${emoji}`
-    if (reactingKey === k) return
-    setPickerCommentId(null)
-    setReactingKey(k)
-    try {
-      const res = await fetchJson<{ reactions: ReactionMap }>(
-        `/api/jira/issue/${encodeURIComponent(activeKey)}/comment/${encodeURIComponent(commentId)}/reaction`,
-        { method: 'POST', body: JSON.stringify({ emoji }) },
-      )
-      setDetail((cur) =>
-        cur
-          ? {
-              ...cur,
-              comments: cur.comments.map((c) => (c.id === commentId ? { ...c, reactions: res.reactions ?? {} } : c)),
-            }
-          : cur,
-      )
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      setReactingKey(null)
-    }
-  }
-
-  const sendComment = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const body = comment.trim()
-    if (!activeKey || !body) return
-    setSending(true)
-    try {
-      await fetchJson(`/api/jira/issue/${encodeURIComponent(activeKey)}/comment`, {
-        method: 'POST',
-        body: JSON.stringify({
-          body,
-          mentions: commentMentions,
-          replyTo: replyTo ? { author: replyTo.author, excerpt: replyTo.excerpt } : null,
-        }),
-      })
-      setComment('')
-      setCommentMentions([])
-      setReplyTo(null)
-      toast.success(vi ? `Đã gửi phản hồi vào ${activeKey}` : `Reply posted to ${activeKey}`)
-      await loadDetail(activeKey)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      setSending(false)
     }
   }
 
@@ -394,7 +249,7 @@ export function MyWorkClient() {
             )}
             {fetchedAt && (
               <span className="hidden text-xs text-muted-foreground sm:inline">
-                {vi ? 'Lúc' : 'At'} {fetchedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {vi ? 'Lúc' : 'At'} {formatTimeShort(fetchedAt, lang)}
               </span>
             )}
             <RefreshButton onRefresh={loadMentions} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
@@ -408,7 +263,6 @@ export function MyWorkClient() {
         <StatusMessage error={error} onRetry={loadMentions} />
       ) : (
         <>
-          {/* Filter & Search Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card p-3 shadow-sm">
             <div className="inline-flex flex-wrap gap-1 rounded-lg bg-muted/70 p-1 text-xs" role="tablist">
               {(
@@ -482,14 +336,13 @@ export function MyWorkClient() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              {/* Left pane: Mention threads list */}
               <div className="flex max-h-[calc(100vh-230px)] flex-col overflow-y-auto rounded-lg border bg-card shadow-sm lg:col-span-5">
                 <ul className="divide-y">
                   {filteredGroups.map((group) => {
                     const m = group.latest
                     const isUnread = isMentionGroupUnread(group, seen)
                     const isSelected = group.key === activeKey
-                    const elapsed = fmtRelative(m.created, now, vi)
+                    const elapsed = formatRelativeTime(m.created, now, vi)
                     return (
                       <li
                         key={group.key}
@@ -562,7 +415,6 @@ export function MyWorkClient() {
                 </ul>
               </div>
 
-              {/* Right pane (desktop): Live issue thread + quick reply */}
               <div className="hidden max-h-[calc(100vh-230px)] flex-col overflow-hidden rounded-lg border bg-card shadow-sm lg:col-span-7 lg:flex">
                 {!activeKey ? (
                   <div className="flex flex-1 items-center justify-center p-10 text-sm text-muted-foreground">
@@ -577,7 +429,6 @@ export function MyWorkClient() {
                   <div className="p-6 text-sm text-destructive">{detailError}</div>
                 ) : detail ? (
                   <>
-                    {/* Issue Header */}
                     <div className="flex items-start justify-between gap-3 border-b px-5 py-3.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -616,7 +467,6 @@ export function MyWorkClient() {
                       </div>
                     </div>
 
-                    {/* Scrollable Body */}
                     <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-md border bg-muted/30 px-3 py-2 text-xs">
                         <span className="inline-flex items-center gap-1.5">
@@ -624,7 +474,7 @@ export function MyWorkClient() {
                           <span className="text-muted-foreground">{vi ? 'Người làm:' : 'Assignee:'}</span>
                           <span className="font-medium">
                             {!detail.assignee || detail.assignee === 'Chưa giao' || detail.assignee === 'Unassigned'
-                              ? (vi ? 'Chưa giao' : 'Unassigned')
+                              ? vi ? 'Chưa giao' : 'Unassigned'
                               : detail.assignee}
                           </span>
                         </span>
@@ -658,172 +508,38 @@ export function MyWorkClient() {
                         </details>
                       )}
 
-                      <div>
-                        <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          <MessageSquare className="h-3.5 w-3.5" />
-                          {vi ? `Bình luận (${detail.comments.length})` : `Comments (${detail.comments.length})`}
-                        </h3>
-                        {detail.comments.length === 0 ? (
-                          <p className="text-xs italic text-muted-foreground">{vi ? 'Chưa có bình luận.' : 'No comments yet.'}</p>
-                        ) : (
-                          <ul className="space-y-2.5">
-                            {detail.comments.map((c) => {
-                              const isMentionComment = activeMentionIds.has(c.id)
-                              return (
-                                <li
-                                  key={c.id}
-                                  className={cn(
-                                    'rounded-md border p-3 text-xs transition-colors',
-                                    replyTo?.id === c.id
-                                      ? 'border-primary bg-primary/10'
-                                      : isMentionComment
-                                        ? 'border-primary/40 bg-primary/[0.04]'
-                                        : 'bg-muted/20',
-                                  )}
-                                >
-                                  <div className="mb-2 flex items-center justify-between gap-2">
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      {c.avatar ? (
-                                        // eslint-disable-next-line @next/next/no-img-element
-                                        <img src={c.avatar} alt={c.author} className="h-5 w-5 shrink-0 rounded-full object-cover" />
-                                      ) : (
-                                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
-                                          {authorInitials(c.author)}
-                                        </span>
-                                      )}
-                                      <span className="truncate font-semibold">{c.author}</span>
-                                      {isMentionComment && (
-                                        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                                          @you
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="flex shrink-0 items-center gap-2">
-                                      <span className="text-[11px] text-muted-foreground">{c.created ? fmtDateTime(c.created, lang) : ''}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() => startReply(c)}
-                                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-primary"
-                                      >
-                                        <Reply className="h-3 w-3" />
-                                        {vi ? 'Trả lời' : 'Reply'}
-                                      </button>
-                                    </div>
-                                  </div>
-                                  <AdfContent
-                                    content={c.bodyAdf}
-                                    fallbackText={c.body}
-                                    lang={lang}
-                                    emptyLabel={vi ? '(Trống)' : '(Empty)'}
-                                  />
-                                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                    {Object.entries(c.reactions ?? {})
-                                      .filter(([, users]) => Array.isArray(users) && users.length > 0)
-                                      .map(([emoji, users]) => {
-                                        const reacted = !!detail.currentUserAccountId && users.some((u) => u.id === detail.currentUserAccountId)
-                                        const busy = reactingKey === `${c.id}:${emoji}`
-                                        return (
-                                          <button
-                                            key={emoji}
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => toggleReaction(c.id, emoji)}
-                                            title={users.map((u) => u.name).join(', ')}
-                                            className={cn(
-                                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60',
-                                              reacted
-                                                ? 'border-primary/50 bg-primary/10 text-primary'
-                                                : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
-                                            )}
-                                          >
-                                            <span>{emoji}</span>
-                                            <span className="font-mono text-[10px]">{users.length}</span>
-                                          </button>
-                                        )
-                                      })}
-                                    <Popover open={pickerCommentId === c.id} onOpenChange={(o) => setPickerCommentId(o ? c.id : null)}>
-                                      <PopoverTrigger asChild>
-                                        <button
-                                          type="button"
-                                          title={vi ? 'Thêm cảm xúc' : 'Add reaction'}
-                                          aria-label={vi ? 'Thêm cảm xúc' : 'Add reaction'}
-                                          className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground hover:border-border hover:bg-background hover:text-foreground"
-                                        >
-                                          <SmilePlus className="h-3.5 w-3.5" />
-                                        </button>
-                                      </PopoverTrigger>
-                                      <PopoverContent className="w-auto p-1" align="start" side="top">
-                                        <div className="flex items-center gap-0.5">
-                                          {REACTION_EMOJIS.map((emoji) => (
-                                            <button
-                                              key={emoji}
-                                              type="button"
-                                              onClick={() => toggleReaction(c.id, emoji)}
-                                              className="flex h-7 w-7 items-center justify-center rounded-md text-base transition-transform hover:scale-110 hover:bg-accent"
-                                              aria-label={emoji}
-                                            >
-                                              {emoji}
-                                            </button>
-                                          ))}
-                                        </div>
-                                      </PopoverContent>
-                                    </Popover>
-                                  </div>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        )}
-                      </div>
+                      <IssueCommentsList
+                        comments={detail.comments}
+                        currentUserAccountId={detail.currentUserAccountId}
+                        lang={lang}
+                        highlightIds={activeMentionIds}
+                        replyToId={commentsState.replyTo?.id}
+                        reactingKey={commentsState.reactingKey}
+                        pickerCommentId={commentsState.pickerCommentId}
+                        onPickerChange={commentsState.setPickerCommentId}
+                        onReply={commentsState.startReply}
+                        onToggleReaction={commentsState.toggleReaction}
+                      />
                     </div>
 
-                    {/* Sticky Quick Reply Form */}
-                    <form onSubmit={sendComment} className="border-t bg-muted/20 px-4 py-3">
-                      {replyTo && (
-                        <div className="mb-2 flex items-center justify-between gap-2 rounded-md border-l-2 border-primary bg-primary/5 px-2.5 py-1.5 text-[11px]">
-                          <div className="min-w-0 flex-1 truncate text-muted-foreground">
-                            <span className="font-semibold text-primary">{vi ? 'Trả lời' : 'Replying to'} {replyTo.author}:</span>{' '}
-                            <span>{replyTo.excerpt || '…'}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setReplyTo(null)}
-                            aria-label={vi ? 'Hủy trả lời' : 'Cancel reply'}
-                            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2">
-                        <MentionCommentInput
-                          value={comment}
-                          onChange={setComment}
-                          onMentionAdded={(u) =>
-                            setCommentMentions((prev) => (prev.some((x) => x.accountId === u.accountId) ? prev : [...prev, u]))
-                          }
-                          disabled={sending}
-                          project={detail.key.split('-')[0]}
-                          vi={vi}
-                          focusTrigger={focusTick}
-                          placeholder={
-                            replyTo
-                              ? (vi ? `Trả lời ${replyTo.author} (gõ @ để nhắc thêm)...` : `Reply to ${replyTo.author} (type @ to mention)...`)
-                              : (vi ? `Phản hồi nhanh vào ${detail.key} (gõ @ để nhắc tên)...` : `Quick reply to ${detail.key} (type @ to mention)...`)
-                          }
-                          className="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
-                        />
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={sending || !comment.trim()}
-                          title={vi ? 'Gửi phản hồi' : 'Send reply'}
-                          aria-label={vi ? 'Gửi phản hồi' : 'Send reply'}
-                        >
-                          {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                        </Button>
-                      </div>
-                    </form>
+                    <IssueCommentForm
+                      issueKey={detail.key}
+                      lang={lang}
+                      comment={commentsState.comment}
+                      onCommentChange={commentsState.setComment}
+                      onMentionAdded={commentsState.addMention}
+                      replyTo={commentsState.replyTo}
+                      onCancelReply={() => commentsState.setReplyTo(null)}
+                      focusTick={commentsState.focusTick}
+                      sending={commentsState.sending}
+                      onSubmit={commentsState.sendComment}
+                      placeholder={
+                        vi
+                          ? `Phản hồi nhanh vào ${detail.key} (gõ @ để nhắc tên)...`
+                          : `Quick reply to ${detail.key} (type @ to mention)...`
+                      }
+                      submitLabel={vi ? 'Gửi phản hồi' : 'Send reply'}
+                    />
                   </>
                 ) : null}
               </div>

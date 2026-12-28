@@ -4,7 +4,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
-import { validateLocalRequest, isAllowedLocalHost } from '../lib/request-guard';
+import { validateLocalRequest, isAllowedLocalHost, isAllowedHost } from '../lib/request-guard';
+import {
+  buildGoogleAuthorizeUrl,
+  createPkceChallenge,
+  isEmailAllowed,
+  parseAllowedEmails,
+  resolvePublicOrigin,
+  SESSION_COOKIE,
+  SESSION_TTL_SEC,
+  signSession,
+  verifySession,
+} from '../lib/google-auth';
+import { proxy } from '../proxy';
+import { GET as googleLoginRoute } from '../app/api/auth/google/login/route';
+import * as logoutModule from '../app/api/auth/logout/route';
 import {
   clearCacheFor,
   decrypt,
@@ -32,7 +46,7 @@ import { buildEnvTemplate, parseEnvContent } from '../lib/env-import';
 import { parseScope } from '../lib/report-query';
 import { issueUrl, safeHttpUrl } from '../lib/stages';
 import { parseYmd } from '../lib/week';
-import { GET as getSettings, PUT as putSettings } from '../app/api/settings/route';
+import { GET as getSettings, PUT as putSettings, DELETE as deleteSettings } from '../app/api/settings/route';
 import { POST as testJiraRoute } from '../app/api/settings/test/route';
 import { POST as teamPreviewRoute } from '../app/api/settings/team-preview/route';
 import { GET as overviewRoute } from '../app/api/jira/projects/[key]/overview/route';
@@ -631,6 +645,343 @@ function testVizXssHardening() {
   assert.ok(!dashSrc.includes('cdn.jsdelivr.net'), 'abacus-dashboard.tsx must not fall back to unpinned CDN script');
 }
 
+async function testCloudRunAuthAndSecretManagerReadOnly() {
+  const secret = 'a-very-strong-random-auth-secret-at-least-32-chars!';
+  const user = { email: 'alice@gmail.com', name: 'Alice', exp: Date.now() + 60_000 };
+
+  // Session signing & verification
+  const token = await signSession(user, secret);
+  const verified = await verifySession(token, secret);
+  assert.deepEqual(verified, user);
+
+  // Tampered signature rejected
+  const [payloadB64, sigB64] = token.split('.');
+  const badSig = (sigB64[0] === 'A' ? 'B' : 'A') + sigB64.slice(1);
+  assert.equal(await verifySession(`${payloadB64}.${badSig}`, secret), null);
+
+  // Tampered payload rejected
+  const fakePayload = Buffer.from(JSON.stringify({ ...user, email: 'attacker@evil.com' })).toString('base64url');
+  assert.equal(await verifySession(`${fakePayload}.${sigB64}`, secret), null);
+
+  // Expired session rejected
+  const expiredToken = await signSession({ ...user, exp: Date.now() - 1000 }, secret);
+  assert.equal(await verifySession(expiredToken, secret), null);
+
+  // Far-future exp (> SESSION_TTL_SEC) & invalid email & oversized token rejected
+  const farFutureToken = await signSession({ ...user, exp: Date.now() + (SESSION_TTL_SEC + 3600) * 1000 }, secret);
+  assert.equal(await verifySession(farFutureToken, secret), null);
+  const badEmailToken = await signSession({ email: 'not-an-email', name: 'Bad', exp: Date.now() + 60_000 }, secret);
+  assert.equal(await verifySession(badEmailToken, secret), null);
+  assert.equal(await verifySession('a'.repeat(3000), secret), null);
+
+  // Short AUTH_SECRET rejected (fail-closed)
+  await assert.rejects(() => signSession(user, 'too-short'), /32/);
+  assert.equal(await verifySession(token, 'too-short'), null);
+
+  // PKCE S256 challenge & authorize URL
+  const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+  const expectedChallenge = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'; // RFC 7636 Appendix B test vector
+  const challenge = await createPkceChallenge(verifier);
+  assert.equal(challenge, expectedChallenge);
+  const authUrl = new URL(buildGoogleAuthorizeUrl('state123', 'https://hub.a.run.app/api/auth/google/callback', 'cid', challenge));
+  assert.equal(authUrl.searchParams.get('code_challenge'), expectedChallenge);
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('state'), 'state123');
+
+  // Email allowlist enforcement (exact email, @domain, malformed rules, fail-closed empty list)
+  const allowlist = parseAllowedEmails('Alice@Gmail.com, @strongtie.com, @, @com');
+  assert.equal(isEmailAllowed('alice@gmail.com', allowlist), true);
+  assert.equal(isEmailAllowed('bob@strongtie.com', allowlist), true);
+  assert.equal(isEmailAllowed('bob@evil-strongtie.com', allowlist), false);
+  assert.equal(isEmailAllowed('a@b@strongtie.com', allowlist), false);
+  assert.equal(isEmailAllowed('anyone@com', allowlist), false);
+  assert.equal(isEmailAllowed('hacker@evil.com', allowlist), false);
+  assert.equal(isEmailAllowed('alice@gmail.com', []), false);
+
+  // Cloud Run Host & CSRF validation (including loopback bypass prevention)
+  assert.equal(isAllowedHost('delivery-hub-abc.a.run.app', { cloudMode: true, allowCloudRunDefault: true, isCloudRunRuntime: true }), true);
+  assert.equal(isAllowedHost('evil.example.com', { cloudMode: true, allowCloudRunDefault: true, isCloudRunRuntime: true }), false);
+  assert.equal(isAllowedHost('localhost:3000', { cloudMode: true, allowCloudRunDefault: true, isCloudRunRuntime: true }), false);
+  assert.equal(isAllowedHost('localhost:3000', { cloudMode: true, allowedHosts: ['hub.mycompany.com'] }), false);
+  assert.equal(isAllowedHost('other.a.run.app', { cloudMode: true, allowedHosts: ['hub.mycompany.com'] }), false);
+  assert.equal(isAllowedHost('hub.mycompany.com', { cloudMode: true, allowedHosts: ['hub.mycompany.com'] }), true);
+
+  const cloudOpts = { cloudMode: true, allowCloudRunDefault: true, isCloudRunRuntime: true };
+  // Google OAuth callback & health endpoints allowed on cross-site redirect
+  assert.deepEqual(
+    validateLocalRequest({
+      method: 'GET',
+      pathname: '/api/auth/google/callback',
+      host: 'delivery-hub-abc.a.run.app',
+      secFetchSite: 'cross-site',
+      ...cloudOpts,
+    }),
+    { ok: true },
+  );
+
+  assert.deepEqual(
+    validateLocalRequest({
+      method: 'GET',
+      pathname: '/api/health',
+      host: 'delivery-hub-abc.a.run.app',
+      secFetchSite: 'cross-site',
+      ...cloudOpts,
+    }),
+    { ok: true },
+  );
+
+  // Spoofed Host rejected in cloud mode
+  const spoofDecision = validateLocalRequest({
+    method: 'GET',
+    pathname: '/api/settings',
+    host: 'attacker.example',
+    ...cloudOpts,
+  });
+  assert.equal(spoofDecision.ok, false);
+  if (!spoofDecision.ok) assert.equal(spoofDecision.status, 403);
+
+  // Cross-origin POST rejected in cloud mode
+  const csrfCloudDecision = validateLocalRequest({
+    method: 'PUT',
+    pathname: '/api/settings',
+    host: 'delivery-hub-abc.a.run.app',
+    origin: 'https://evil.example',
+    contentType: 'application/json',
+    ...cloudOpts,
+  });
+  assert.equal(csrfCloudDecision.ok, false);
+  if (!csrfCloudDecision.ok) assert.equal(csrfCloudDecision.status, 403);
+
+  // Logout route MUST be POST-only (prevents Logout CSRF via <img> / GET link)
+  assert.equal('GET' in logoutModule, false, 'Logout route must not export GET handler');
+  assert.equal(typeof logoutModule.POST, 'function');
+
+  // End-to-end proxy(), origin poisoning resistance, OAuth login PKCE cookie, and Secret Manager read-only enforcement
+  const envBackup = {
+    JIRA_LOCAL_MODE: process.env.JIRA_LOCAL_MODE,
+    K_SERVICE: process.env.K_SERVICE,
+    APP_ORIGIN: process.env.APP_ORIGIN,
+    ALLOWED_HOSTS: process.env.ALLOWED_HOSTS,
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    AUTH_SECRET: process.env.AUTH_SECRET,
+    ALLOWED_EMAILS: process.env.ALLOWED_EMAILS,
+    JIRA_BASE_URL: process.env.JIRA_BASE_URL,
+    JIRA_EMAIL: process.env.JIRA_EMAIL,
+  };
+  try {
+    process.env.JIRA_LOCAL_MODE = 'false';
+    process.env.K_SERVICE = 'delivery-hub';
+    delete process.env.APP_ORIGIN;
+    process.env.ALLOWED_HOSTS = 'delivery-hub-abc.a.run.app';
+    process.env.GOOGLE_CLIENT_ID = 'google-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret-xyz';
+    process.env.AUTH_SECRET = secret;
+    process.env.ALLOWED_EMAILS = 'alice@gmail.com';
+    process.env.JIRA_BASE_URL = 'https://strongtie.atlassian.net';
+    process.env.JIRA_EMAIL = 'alice@strongtie.com';
+
+    // resolvePublicOrigin ignores X-Forwarded-Host and X-Forwarded-Proto: http downgrade
+    const resolvedOrigin = resolvePublicOrigin(
+      'http://delivery-hub-abc.a.run.app/login',
+      new Headers({
+        host: 'delivery-hub-abc.a.run.app',
+        'x-forwarded-host': 'attacker.a.run.app',
+        'x-forwarded-proto': 'http',
+      }),
+    );
+    assert.equal(resolvedOrigin, 'https://delivery-hub-abc.a.run.app');
+
+    // 1. Unauthenticated API request with forged x-auth-user-email header -> 401
+    const unauthApi = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/api/settings', {
+        headers: {
+          host: 'delivery-hub-abc.a.run.app',
+          'x-auth-user-email': 'alice@gmail.com',
+          'x-abacus-user-email': 'alice@gmail.com',
+        },
+      }),
+    );
+    assert.equal(unauthApi.status, 401);
+    assert.equal(unauthApi.headers.get('cache-control'), 'no-store');
+
+    // 2. Unauthenticated page request with spoofed X-Forwarded-Host -> redirects to legitimate /login (NOT attacker)
+    const unauthPage = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/', {
+        headers: {
+          host: 'delivery-hub-abc.a.run.app',
+          'x-forwarded-host': 'evil.a.run.app',
+          'x-forwarded-proto': 'http',
+        },
+      }),
+    );
+    assert.equal(unauthPage.status, 307);
+    assert.equal(unauthPage.headers.get('location'), 'https://delivery-hub-abc.a.run.app/login');
+    assert.equal(unauthPage.headers.get('cache-control'), 'no-store');
+    assert.ok(unauthPage.headers.get('strict-transport-security')?.includes('max-age='));
+
+    // 3. Disallowed email with valid HMAC signature -> 401
+    const evilSession = await signSession({ email: 'evil@gmail.com', name: 'Evil', exp: Date.now() + 60_000 }, secret);
+    const disallowedRes = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/api/settings', {
+        headers: {
+          host: 'delivery-hub-abc.a.run.app',
+          cookie: `${SESSION_COOKIE}=${evilSession}`,
+        },
+      }),
+    );
+    assert.equal(disallowedRes.status, 401);
+
+    // 4. Allowed email with valid HMAC signature -> 200 & spoofed headers replaced by verified email
+    const okRes = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/api/settings', {
+        headers: {
+          host: 'delivery-hub-abc.a.run.app',
+          cookie: `${SESSION_COOKIE}=${token}`,
+          'x-auth-user-email': 'spoofed@evil.com',
+          'x-abacus-user-email': 'spoofed@evil.com',
+        },
+      }),
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.headers.get('x-middleware-request-x-auth-user-email'), 'alice@gmail.com');
+    assert.equal(okRes.headers.get('x-middleware-request-x-abacus-user-email'), null);
+
+    // 5. Host: localhost:3000 rejected in cloud mode (403)
+    const localhostHostRes = await proxy(
+      new NextRequest('https://localhost:3000/api/settings', {
+        headers: { host: 'localhost:3000', cookie: `${SESSION_COOKIE}=${token}` },
+      }),
+    );
+    assert.equal(localhostHostRes.status, 403);
+
+    // 6. Fail-closed when ALLOWED_EMAILS is missing
+    process.env.ALLOWED_EMAILS = '';
+    const failClosedApi = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/api/settings', {
+        headers: { host: 'delivery-hub-abc.a.run.app', cookie: `${SESSION_COOKIE}=${token}` },
+      }),
+    );
+    assert.equal(failClosedApi.status, 401);
+    const failClosedPage = await proxy(
+      new NextRequest('https://delivery-hub-abc.a.run.app/', {
+        headers: { host: 'delivery-hub-abc.a.run.app', cookie: `${SESSION_COOKIE}=${token}` },
+      }),
+    );
+    assert.equal(failClosedPage.status, 307);
+    assert.equal(failClosedPage.headers.get('location'), 'https://delivery-hub-abc.a.run.app/login?error=not_configured');
+    process.env.ALLOWED_EMAILS = 'alice@gmail.com';
+
+    // 7. Google login route sets Secure HttpOnly PKCE+state cookie and redirects with S256 challenge
+    const loginRes = await googleLoginRoute(
+      new Request('https://delivery-hub-abc.a.run.app/api/auth/google/login', {
+        headers: { host: 'delivery-hub-abc.a.run.app' },
+      }),
+    );
+    assert.equal(loginRes.status, 307);
+    const loginLocation = new URL(loginRes.headers.get('location') ?? '');
+    assert.equal(loginLocation.origin, 'https://accounts.google.com');
+    assert.equal(loginLocation.searchParams.get('code_challenge_method'), 'S256');
+    assert.ok((loginLocation.searchParams.get('code_challenge') ?? '').length >= 43);
+    assert.equal(loginLocation.searchParams.get('redirect_uri'), 'https://delivery-hub-abc.a.run.app/api/auth/google/callback');
+    const setCookieHeader = loginRes.headers.get('set-cookie') ?? '';
+    assert.ok(setCookieHeader.includes('HttpOnly') && setCookieHeader.includes('Secure'));
+    assert.ok((loginRes.headers.get('cache-control') ?? '').includes('no-store'));
+
+    // 8. Logout POST clears cookie with Secure + HttpOnly + Max-Age=0 + no-store
+    const logoutRes = await logoutModule.POST(
+      new Request('https://delivery-hub-abc.a.run.app/api/auth/logout', {
+        method: 'POST',
+        headers: { host: 'delivery-hub-abc.a.run.app', 'content-type': 'application/json' },
+      }),
+    );
+    assert.equal(logoutRes.status, 200);
+    const logoutCookie = logoutRes.headers.get('set-cookie') ?? '';
+    assert.ok(logoutCookie.includes(`${SESSION_COOKIE}=`) && logoutCookie.includes('Max-Age=0') && logoutCookie.includes('Secure'));
+    assert.ok((logoutRes.headers.get('cache-control') ?? '').includes('no-store'));
+
+    // 9. Cloud mode: API tokens AND JIRA baseUrl/email are strictly read-only (403 on mutation/test override)
+    const putTokenRes = await putSettings(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiToken: 'ATATT3x-SHOULD-BE-BLOCKED' }),
+      }),
+    );
+    assert.equal(putTokenRes.status, 403);
+
+    const putSsTokenRes = await putSettings(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ smartsheetToken: 'ss-should-be-blocked' }),
+      }),
+    );
+    assert.equal(putSsTokenRes.status, 403);
+
+    const putBaseUrlRes = await putSettings(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: 'https://attacker-site.atlassian.net' }),
+      }),
+    );
+    assert.equal(putBaseUrlRes.status, 403);
+
+    const putEmailRes = await putSettings(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jiraEmail: 'attacker@evil.com' }),
+      }),
+    );
+    assert.equal(putEmailRes.status, 403);
+
+    const testDiffHostRes = await testJiraRoute(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl: 'https://attacker-site.atlassian.net' }),
+      }),
+    );
+    assert.equal(testDiffHostRes.status, 403);
+
+    const delRes = await deleteSettings(
+      new Request('https://delivery-hub-abc.a.run.app/api/settings?target=jira', { method: 'DELETE' }),
+    );
+    assert.equal(delRes.status, 403);
+
+    // writeSettings in cloud mode strips tokens AND ignores non-env baseUrl/jiraEmail
+    await writeSettings('cloud-test@gmail.com', {
+      jiraEmail: 'attacker@evil.com',
+      baseUrl: 'https://attacker-site.atlassian.net',
+      pinnedProjects: ['ET'],
+      tokenEncrypted: 'should-be-stripped',
+      tokenLast4: '9999',
+      smartsheetTokenEncrypted: 'should-be-stripped',
+      smartsheetTokenLast4: '8888',
+    });
+    const stored = await readSettings('cloud-test@gmail.com');
+    assert.equal(stored?.baseUrl, 'https://strongtie.atlassian.net');
+    assert.equal(stored?.jiraEmail, 'alice@strongtie.com');
+    assert.equal(stored?.tokenEncrypted, null);
+    assert.equal(stored?.tokenLast4, null);
+    assert.equal(stored?.smartsheetTokenEncrypted, null);
+    assert.equal(stored?.smartsheetTokenLast4, null);
+
+    // 10. Static config hardening checks (.dockerignore & CSP)
+    const dockerIgnore = fs.readFileSync(path.join(process.cwd(), '.dockerignore'), 'utf8');
+    assert.ok(dockerIgnore.includes('.env.*') && dockerIgnore.includes('*.env') && dockerIgnore.includes('*.key'));
+    const nextCfg = fs.readFileSync(path.join(process.cwd(), 'next.config.js'), 'utf8');
+    assert.ok(nextCfg.includes("frame-ancestors 'none'") && nextCfg.includes("object-src 'none'") && nextCfg.includes("form-action 'self'"));
+  } finally {
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
 async function main() {
   process.env.JIRA_LOCAL_MODE = 'true';
   process.env.JIRA_LOCAL_NO_DISK = '1';
@@ -643,8 +994,9 @@ async function main() {
   await testSmartsheetIsolation();
   await testApiInputValidation();
   testVizXssHardening();
+  await testCloudRunAuthAndSecretManagerReadOnly();
 
-  console.log('PASS: CSRF/DNS-rebinding guard, URL/JQL/path-traversal validation, token non-leakage & AES-GCM integrity, Smartsheet owner isolation, and XSS hardening.');
+  console.log('PASS: CSRF/DNS-rebinding guard, URL/JQL/path-traversal validation, token non-leakage & AES-GCM integrity, Smartsheet owner isolation, XSS hardening, and Cloud Run Google Sign-In / Secret Manager read-only enforcement.');
 }
 
 main().catch((err) => {

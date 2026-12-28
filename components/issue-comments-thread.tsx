@@ -1,0 +1,384 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { Loader2, MessageSquare, Reply, Send, SmilePlus, X } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { AdfContent, type AdfNode } from '@/components/adf-content'
+import { MentionCommentInput } from '@/components/mention-comment-input'
+import type { Lang } from '@/components/language-provider'
+import { fetchJson } from '@/lib/api-client'
+import { formatDateTime, initialsOf } from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+const REACTION_EMOJIS = ['👍', '❤️', '🎉', '👀', '✅', '🔥'] as const
+
+export type ReactionUser = { id: string; name: string }
+export type ReactionMap = Record<string, ReactionUser[]>
+export type ReplyTarget = { id: string; author: string; authorAccountId?: string | null; excerpt: string }
+
+export type IssueCommentItem = {
+  id: string
+  author: string
+  authorAccountId?: string | null
+  avatar: string | null
+  created: string
+  body: string
+  bodyAdf?: AdfNode | null
+  reactions?: ReactionMap
+}
+
+export function useIssueComments({
+  issueKey,
+  vi,
+  successMessage,
+  onCommentPosted,
+  onReactionsUpdated,
+}: {
+  issueKey: string | null
+  vi: boolean
+  successMessage?: (key: string) => string
+  onCommentPosted: (key: string) => void | Promise<void>
+  onReactionsUpdated: (commentId: string, reactions: ReactionMap) => void
+}) {
+  const [comment, setComment] = useState('')
+  const [mentions, setMentions] = useState<{ accountId: string; name: string }[]>([])
+  const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null)
+  const [focusTick, setFocusTick] = useState(0)
+  const [sending, setSending] = useState(false)
+  const [reactingKey, setReactingKey] = useState<string | null>(null)
+  const [pickerCommentId, setPickerCommentId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    queueMicrotask(() => {
+      if (!alive) return
+      setReplyTo(null)
+      setComment('')
+      setMentions([])
+      setPickerCommentId(null)
+    })
+    return () => { alive = false }
+  }, [issueKey])
+
+  const addMention = useCallback((user: { accountId: string; name: string }) => {
+    setMentions((prev) => (prev.some((x) => x.accountId === user.accountId) ? prev : [...prev, user]))
+  }, [])
+
+  const startReply = useCallback((c: IssueCommentItem) => {
+    const excerpt = c.body.replace(/\s+/g, ' ').trim().slice(0, 140)
+    setReplyTo({ id: c.id, author: c.author, authorAccountId: c.authorAccountId, excerpt })
+    const mentionToken = `@${c.author} `
+    if (c.authorAccountId) {
+      setMentions((prev) =>
+        prev.some((x) => x.accountId === c.authorAccountId)
+          ? prev
+          : [...prev, { accountId: c.authorAccountId!, name: c.author }],
+      )
+    }
+    setComment((prev) => (prev.trim().startsWith(`@${c.author}`) ? prev : `${mentionToken}${prev}`))
+    setFocusTick((t) => t + 1)
+  }, [])
+
+  const toggleReaction = useCallback(
+    async (commentId: string, emoji: string) => {
+      if (!issueKey) return
+      const key = `${commentId}:${emoji}`
+      if (reactingKey === key) return
+      setPickerCommentId(null)
+      setReactingKey(key)
+      try {
+        const res = await fetchJson<{ reactions: ReactionMap }>(
+          `/api/jira/issue/${encodeURIComponent(issueKey)}/comment/${encodeURIComponent(commentId)}/reaction`,
+          { method: 'POST', body: JSON.stringify({ emoji }) },
+        )
+        onReactionsUpdated(commentId, res.reactions ?? {})
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        setReactingKey(null)
+      }
+    },
+    [issueKey, reactingKey, onReactionsUpdated],
+  )
+
+  const sendComment = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault()
+      const body = comment.trim()
+      if (!issueKey || !body) return
+      setSending(true)
+      try {
+        await fetchJson(`/api/jira/issue/${encodeURIComponent(issueKey)}/comment`, {
+          method: 'POST',
+          body: JSON.stringify({
+            body,
+            mentions,
+            replyTo: replyTo ? { author: replyTo.author, excerpt: replyTo.excerpt } : null,
+          }),
+        })
+        setComment('')
+        setMentions([])
+        setReplyTo(null)
+        toast.success(
+          successMessage
+            ? successMessage(issueKey)
+            : vi
+              ? `Đã gửi comment vào ${issueKey}`
+              : `Comment added to ${issueKey}`,
+        )
+        await onCommentPosted(issueKey)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        setSending(false)
+      }
+    },
+    [issueKey, comment, mentions, replyTo, vi, successMessage, onCommentPosted],
+  )
+
+  return {
+    comment,
+    setComment,
+    addMention,
+    replyTo,
+    setReplyTo,
+    focusTick,
+    sending,
+    reactingKey,
+    pickerCommentId,
+    setPickerCommentId,
+    startReply,
+    toggleReaction,
+    sendComment,
+  }
+}
+
+export function IssueCommentsList({
+  comments,
+  currentUserAccountId,
+  lang,
+  highlightIds,
+  replyToId,
+  reactingKey,
+  pickerCommentId,
+  onPickerChange,
+  onReply,
+  onToggleReaction,
+}: {
+  comments: IssueCommentItem[]
+  currentUserAccountId?: string | null
+  lang: Lang
+  highlightIds?: ReadonlySet<string>
+  replyToId?: string | null
+  reactingKey: string | null
+  pickerCommentId: string | null
+  onPickerChange: (commentId: string | null) => void
+  onReply: (c: IssueCommentItem) => void
+  onToggleReaction: (commentId: string, emoji: string) => void
+}) {
+  const vi = lang === 'vi'
+  return (
+    <div>
+      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <MessageSquare className="h-3.5 w-3.5" />
+        {vi ? `Bình luận (${comments.length})` : `Comments (${comments.length})`}
+      </h3>
+      {comments.length === 0 ? (
+        <p className="text-xs italic text-muted-foreground">
+          {vi ? 'Chưa có bình luận nào.' : 'No comments yet.'}
+        </p>
+      ) : (
+        <ul className="space-y-2.5">
+          {comments.map((c) => {
+            const highlighted = !!highlightIds?.has(c.id)
+            return (
+              <li
+                key={c.id}
+                className={cn(
+                  'rounded-md border p-3 text-xs transition-colors',
+                  replyToId === c.id
+                    ? 'border-primary/60 bg-primary/10'
+                    : highlighted
+                      ? 'border-primary/40 bg-primary/[0.04]'
+                      : 'bg-muted/20',
+                )}
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {c.avatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={c.avatar} alt={c.author} className="h-5 w-5 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+                        {initialsOf(c.author)}
+                      </span>
+                    )}
+                    <span className="truncate font-semibold">{c.author}</span>
+                    {highlighted && (
+                      <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        @you
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground">
+                      {c.created ? formatDateTime(c.created, lang) : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onReply(c)}
+                      title={vi ? `Trả lời ${c.author}` : `Reply to ${c.author}`}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+                    >
+                      <Reply className="h-3 w-3" />
+                      {vi ? 'Trả lời' : 'Reply'}
+                    </button>
+                  </div>
+                </div>
+                <AdfContent
+                  content={c.bodyAdf}
+                  fallbackText={c.body}
+                  lang={lang}
+                  emptyLabel={vi ? '(Trống)' : '(Empty)'}
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {Object.entries(c.reactions ?? {})
+                    .filter(([, users]) => Array.isArray(users) && users.length > 0)
+                    .map(([emoji, users]) => {
+                      const reacted = !!currentUserAccountId && users.some((u) => u.id === currentUserAccountId)
+                      const busy = reactingKey === `${c.id}:${emoji}`
+                      return (
+                        <button
+                          key={emoji}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onToggleReaction(c.id, emoji)}
+                          title={users.map((u) => u.name).join(', ')}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60',
+                            reacted
+                              ? 'border-primary/50 bg-primary/10 text-primary'
+                              : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                          )}
+                        >
+                          <span>{emoji}</span>
+                          <span className="font-mono text-[10px]">{users.length}</span>
+                        </button>
+                      )
+                    })}
+                  <Popover open={pickerCommentId === c.id} onOpenChange={(o) => onPickerChange(o ? c.id : null)}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        title={vi ? 'Thêm cảm xúc' : 'Add reaction'}
+                        aria-label={vi ? 'Thêm cảm xúc' : 'Add reaction'}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground"
+                      >
+                        <SmilePlus className="h-3.5 w-3.5" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto p-1" align="start" side="top">
+                      <div className="flex items-center gap-0.5">
+                        {REACTION_EMOJIS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => onToggleReaction(c.id, emoji)}
+                            className="flex h-7 w-7 items-center justify-center rounded-md text-base transition-transform hover:scale-110 hover:bg-accent"
+                            aria-label={emoji}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+export function IssueCommentForm({
+  issueKey,
+  lang,
+  comment,
+  onCommentChange,
+  onMentionAdded,
+  replyTo,
+  onCancelReply,
+  focusTick,
+  sending,
+  onSubmit,
+  placeholder,
+  submitLabel,
+}: {
+  issueKey: string
+  lang: Lang
+  comment: string
+  onCommentChange: (value: string) => void
+  onMentionAdded: (user: { accountId: string; name: string }) => void
+  replyTo: ReplyTarget | null
+  onCancelReply: () => void
+  focusTick: number
+  sending: boolean
+  onSubmit: (e: React.FormEvent) => void
+  placeholder?: string
+  submitLabel?: string
+}) {
+  const vi = lang === 'vi'
+  const label = submitLabel ?? (vi ? 'Gửi bình luận' : 'Send comment')
+  return (
+    <form onSubmit={onSubmit} className="border-t bg-muted/20 px-4 py-3">
+      {replyTo && (
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-md border-l-2 border-primary bg-primary/5 px-2.5 py-1.5 text-[11px]">
+          <div className="min-w-0 flex-1 truncate text-muted-foreground">
+            <span className="font-semibold text-primary">
+              {vi ? 'Trả lời' : 'Replying to'} {replyTo.author}:
+            </span>{' '}
+            <span>{replyTo.excerpt || '…'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onCancelReply}
+            aria-label={vi ? 'Hủy trả lời' : 'Cancel reply'}
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <MentionCommentInput
+          value={comment}
+          onChange={onCommentChange}
+          onMentionAdded={onMentionAdded}
+          disabled={sending}
+          project={issueKey.split('-')[0]}
+          vi={vi}
+          focusTrigger={focusTick}
+          placeholder={
+            replyTo
+              ? vi
+                ? `Trả lời ${replyTo.author} (gõ @ để nhắc thêm)...`
+                : `Reply to ${replyTo.author} (type @ to mention)...`
+              : placeholder ??
+                (vi
+                  ? 'Viết comment vào JIRA (gõ @ để nhắc tên)...'
+                  : 'Write a comment to JIRA (type @ to mention)...')
+          }
+          className="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+        />
+        <Button type="submit" size="sm" disabled={sending || !comment.trim()} title={label} aria-label={label}>
+          {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
+    </form>
+  )
+}

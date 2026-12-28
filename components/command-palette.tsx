@@ -26,9 +26,9 @@ import { useLanguage } from '@/components/language-provider'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
 import { fetchJson, type Project } from '@/lib/api-client'
+import { ISSUE_KEY_RE } from '@/lib/validation'
 import { cn } from '@/lib/utils'
 
-const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]{0,30}-\d+$/i
 const PRESETS_KEY = 'delivery-hub-report-presets'
 
 type SavedPreset = {

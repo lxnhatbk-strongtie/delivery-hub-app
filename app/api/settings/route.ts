@@ -2,11 +2,9 @@ import { NextResponse } from 'next/server';
 import { readSettings, writeSettings, removeSettingsToken, envToken, envSmartsheetToken, envDefaultSettings, isLocalMode, ExtraSheet } from '@/lib/settings-store';
 import { clearCacheFor, encrypt, errorResponse, getOwnerKey, isValidProjectKey, normalizeBaseUrl } from '@/lib/jira';
 import { clearSmartsheetCacheFor } from '@/lib/smartsheet';
+import { EMAIL_RE, FORBIDDEN_KEYS, SHEET_ID_RE } from '@/lib/validation';
 
 export const dynamic = 'force-dynamic';
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function safeLast4(token?: string | null): string | null {
   if (!token || token.length < 12) return null;
@@ -22,16 +20,18 @@ export async function GET() {
     const ssEnvToken = envSmartsheetToken();
     const hasEnvToken = !!jiraEnvToken;
     const hasEnvSsToken = !!ssEnvToken;
+    const cloudMode = !isLocalMode();
     return NextResponse.json({
-      configured: !!row?.tokenEncrypted || hasEnvToken,
-      source: row?.tokenEncrypted ? (isLocalMode() ? 'memory' : 'db') : hasEnvToken ? 'env' : 'none',
+      configured: (cloudMode ? false : !!row?.tokenEncrypted) || hasEnvToken,
+      source: !cloudMode && row?.tokenEncrypted ? 'memory' : hasEnvToken ? 'env' : 'none',
       localMode: isLocalMode(),
-      jiraEmail: row?.jiraEmail || envDefaults.jiraEmail,
-      baseUrl: row?.baseUrl || envDefaults.baseUrl,
-      tokenLast4: row?.tokenLast4 ?? safeLast4(jiraEnvToken),
+      cloudMode,
+      jiraEmail: cloudMode ? envDefaults.jiraEmail : (row?.jiraEmail || envDefaults.jiraEmail),
+      baseUrl: cloudMode ? envDefaults.baseUrl : (row?.baseUrl || envDefaults.baseUrl),
+      tokenLast4: (!cloudMode ? row?.tokenLast4 : null) ?? safeLast4(jiraEnvToken),
       pinnedProjects: row?.pinnedProjects ?? envDefaults.pinnedProjects,
-      smartsheetSource: row?.smartsheetTokenEncrypted ? 'saved' : hasEnvSsToken ? 'env' : 'none',
-      smartsheetLast4: row?.smartsheetTokenLast4 ?? safeLast4(ssEnvToken),
+      smartsheetSource: !cloudMode && row?.smartsheetTokenEncrypted ? 'saved' : hasEnvSsToken ? 'env' : 'none',
+      smartsheetLast4: (!cloudMode ? row?.smartsheetTokenLast4 : null) ?? safeLast4(ssEnvToken),
       sheets: row?.sheets ?? envDefaults.sheets,
       teamEmails: row?.teamEmails ?? envDefaults.teamEmails,
       teamProfiles: row?.teamProfiles ?? envDefaults.teamProfiles,
@@ -44,13 +44,31 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    const ownerKey = await getOwnerKey();
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json({ error: 'Dữ liệu không hợp lệ.' }, { status: 400 });
     }
-    const existing = await readSettings(ownerKey);
     const envDefaults = envDefaultSettings();
+    if (!isLocalMode()) {
+      const hasJiraToken = typeof body.apiToken === 'string' && body.apiToken.trim().length > 0;
+      const hasSsToken = typeof body.smartsheetToken === 'string' && body.smartsheetToken.trim().length > 0;
+      const changingBaseUrl =
+        typeof body.baseUrl === 'string' &&
+        body.baseUrl.trim().length > 0 &&
+        (normalizeBaseUrl(body.baseUrl) ?? '') !== envDefaults.baseUrl;
+      const changingEmail =
+        typeof body.jiraEmail === 'string' &&
+        body.jiraEmail.trim().length > 0 &&
+        body.jiraEmail.trim().toLowerCase() !== envDefaults.jiraEmail.toLowerCase();
+      if (hasJiraToken || hasSsToken || changingBaseUrl || changingEmail) {
+        return NextResponse.json(
+          { error: 'Trên Cloud Run, cấu hình kết nối JIRA/Smartsheet và API token được quản lý chỉ đọc qua biến môi trường & GCP Secret Manager.' },
+          { status: 403 },
+        );
+      }
+    }
+    const ownerKey = await getOwnerKey();
+    const existing = await readSettings(ownerKey);
 
     const updatingJira = body.jiraEmail !== undefined || body.baseUrl !== undefined || body.apiToken !== undefined;
     if (body.jiraEmail !== undefined && typeof body.jiraEmail !== 'string') {
@@ -80,6 +98,14 @@ export async function PUT(req: Request) {
     const jiraEmail = rawJiraEmail;
     const baseUrl = normalizedBaseUrl ?? '';
     const token = typeof body.apiToken === 'string' ? body.apiToken.trim() : '';
+    const ssToken = typeof body.smartsheetToken === 'string' ? body.smartsheetToken.trim() : '';
+
+    if (!isLocalMode() && (token || ssToken)) {
+      return NextResponse.json(
+        { error: 'Trên Cloud Run, API token được quản lý chỉ đọc qua GCP Secret Manager.' },
+        { status: 403 },
+      );
+    }
 
     const pinned = Array.isArray(body.pinnedProjects)
       ? Array.from(
@@ -91,7 +117,6 @@ export async function PUT(req: Request) {
         ).slice(0, 100)
       : existing?.pinnedProjects ?? envDefaults.pinnedProjects;
 
-    const ssToken = typeof body.smartsheetToken === 'string' ? body.smartsheetToken.trim() : '';
     let sheets: ExtraSheet[] | undefined;
     if (Array.isArray(body.sheets)) {
       const seen = new Set<string>();
@@ -99,7 +124,7 @@ export async function PUT(req: Request) {
       for (const s of body.sheets as { sheetId?: unknown; name?: unknown }[]) {
         const sheetId = String(s?.sheetId ?? '').trim();
         if (!sheetId) continue;
-        if (!/^\d{6,20}$/.test(sheetId)) return NextResponse.json({ error: `Smartsheet page ID "${sheetId}" không hợp lệ (chỉ gồm chữ số).` }, { status: 400 });
+        if (!SHEET_ID_RE.test(sheetId)) return NextResponse.json({ error: `Smartsheet page ID "${sheetId}" không hợp lệ (chỉ gồm chữ số).` }, { status: 400 });
         if (seen.has(sheetId)) continue;
         seen.add(sheetId);
         sheets.push({ sheetId, name: String(s?.name ?? '').trim().slice(0, 80) });
@@ -151,6 +176,12 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    if (!isLocalMode()) {
+      return NextResponse.json(
+        { error: 'Trên Cloud Run, API token được quản lý chỉ đọc qua GCP Secret Manager.' },
+        { status: 403 },
+      );
+    }
     const ownerKey = await getOwnerKey();
     const target = new URL(req.url).searchParams.get('target') === 'smartsheet' ? 'smartsheet' : 'jira';
     await removeSettingsToken(ownerKey, target);

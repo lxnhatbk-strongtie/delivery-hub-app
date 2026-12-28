@@ -1,3 +1,5 @@
+import { EMAIL_RE, SHEET_ID_RE, normalizeJiraBaseUrl } from '@/lib/validation'
+
 export type EnvFieldKey =
   | 'JIRA_BASE_URL'
   | 'JIRA_EMAIL'
@@ -32,9 +34,6 @@ export type ParsedEnvResult = {
   ignoredCount: number
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const SHEET_ID_RE = /^\d{6,20}$/
-
 const WHITELIST: Record<string, EnvFieldKey> = {
   JIRA_BASE_URL: 'JIRA_BASE_URL',
   JIRA_EMAIL: 'JIRA_EMAIL',
@@ -61,36 +60,17 @@ function maskToken(token: string): string {
 
 export type EnvLang = 'vi' | 'en'
 
-const STRICT_JIRA_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:atlassian\.net|jira\.com)$/i
-
 function validateBaseUrl(raw: string, lang: EnvLang): { normalized?: string; error?: string } {
   const vi = lang === 'vi'
-  try {
-    const u = new URL(raw.trim())
-    if (
-      u.protocol !== 'https:' ||
-      u.username ||
-      u.password ||
-      u.port ||
-      u.search ||
-      u.hash ||
-      (u.pathname !== '/' && u.pathname !== '') ||
-      !STRICT_JIRA_HOST_RE.test(u.hostname)
-    ) {
-      return {
-        error: vi
-          ? 'URL phải có dạng https://<domain>.atlassian.net'
-          : 'URL must be in the format https://<domain>.atlassian.net',
-      }
-    }
-    return { normalized: `https://${u.hostname.toLowerCase()}` }
-  } catch {
+  const normalized = normalizeJiraBaseUrl(raw)
+  if (!normalized) {
     return {
       error: vi
-        ? 'URL không hợp lệ (cần https://<domain>.atlassian.net)'
-        : 'Invalid URL (expected https://<domain>.atlassian.net)',
+        ? 'URL phải có dạng https://<domain>.atlassian.net'
+        : 'URL must be in the format https://<domain>.atlassian.net',
     }
   }
+  return { normalized }
 }
 
 function parseSheets(raw: string, lang: EnvLang): { sheets: ParsedSheet[]; error?: string } {

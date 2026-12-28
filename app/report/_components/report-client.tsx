@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson, Project, Settings } from '@/lib/api-client'
+import { formatTimeShort, formatTimestamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { addDays, fmtVN, isoWeek, parseYmd, todayVN, toYmd, weekStart } from '@/lib/week'
 import { ReportView, Report } from './report-view'
@@ -347,8 +348,8 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
             </label>
 
             {report?.generatedAt && (
-              <span className="hidden text-xs text-muted-foreground sm:inline" title={new Date(report.generatedAt).toLocaleString()}>
-                {vi ? 'Lúc' : 'At'} {new Date(report.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              <span className="hidden text-xs text-muted-foreground sm:inline" title={formatTimestamp(report.generatedAt, lang)}>
+                {vi ? 'Lúc' : 'At'} {formatTimeShort(report.generatedAt, lang)}
               </span>
             )}
 
