@@ -11,7 +11,7 @@ type LanguageContextValue = {
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
-  lang: 'vi',
+  lang: 'en',
   setLang: () => {},
   toggleLang: () => {},
 })
@@ -23,7 +23,7 @@ const TITLES: Record<Lang, string> = {
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('vi')
+  const [lang, setLangState] = useState<Lang>('en')
 
   useEffect(() => {
     let alive = true

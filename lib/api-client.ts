@@ -10,9 +10,9 @@ export class ApiError extends Error {
 
 function isEnClient(): boolean {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem('jira-report-lang') === 'en'
+    return typeof window === 'undefined' || window.localStorage.getItem('jira-report-lang') !== 'vi'
   } catch {
-    return false
+    return true
   }
 }
 

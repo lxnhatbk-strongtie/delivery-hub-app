@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Delivery Hub',
     short_name: 'Delivery Hub',
-    description: 'Theo dõi tiến độ dự án, release và feedback từ JIRA · Smartsheet',
+    description: 'Track project progress, releases, and customer feedback from JIRA · Smartsheet',
     start_url: '/',
     display: 'standalone',
     background_color: '#F3F5F9',

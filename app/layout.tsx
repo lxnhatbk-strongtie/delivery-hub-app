@@ -16,14 +16,14 @@ const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mon
 export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(process.env.NEXTAUTH_URL ?? 'http://localhost:3000'),
-    title: 'Delivery Hub — Theo dõi tiến độ giao sản phẩm',
-    description: 'Tóm tắt trạng thái dự án, tiến độ, ngày release dự kiến và báo cáo tuần từ dữ liệu JIRA.',
+    title: 'Delivery Hub — Product Delivery Progress',
+    description: 'Project status overview, release tracking, customer feedback, and weekly reports from JIRA.',
     manifest: '/manifest.webmanifest',
     icons: { icon: '/favicon.svg', shortcut: '/favicon.svg', apple: '/icon-192.png' },
     appleWebApp: { capable: true, title: 'Delivery Hub' },
     openGraph: {
       title: 'Delivery Hub',
-      description: 'Tóm tắt tiến độ dự án & báo cáo tuần từ JIRA',
+      description: 'Project progress overview & weekly reports from JIRA',
       images: ['/og-image.png'],
     },
   }
@@ -33,7 +33,7 @@ export const viewport = { themeColor: '#F97316' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <body className={`${beVietnam.variable} ${jakartaSans.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <LanguageProvider>
