@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { Loader2, MessageSquare, Reply, Send, SmilePlus, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CornerDownRight, Loader2, MessageSquare, Reply, Send, SmilePlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -9,6 +9,7 @@ import { AdfContent, type AdfNode } from '@/components/adf-content'
 import { MentionCommentInput } from '@/components/mention-comment-input'
 import type { Lang } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
+import { buildCommentThreads } from '@/lib/comment-threads'
 import { formatDateTime, initialsOf } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -20,6 +21,7 @@ export type ReplyTarget = { id: string; author: string; authorAccountId?: string
 
 export type IssueCommentItem = {
   id: string
+  parentId?: string | null
   author: string
   authorAccountId?: string | null
   avatar: string | null
@@ -115,7 +117,7 @@ export function useIssueComments({
           body: JSON.stringify({
             body,
             mentions,
-            replyTo: replyTo ? { author: replyTo.author, excerpt: replyTo.excerpt } : null,
+            replyTo: replyTo ? { id: replyTo.id, author: replyTo.author, excerpt: replyTo.excerpt } : null,
           }),
         })
         setComment('')
@@ -155,6 +157,150 @@ export function useIssueComments({
   }
 }
 
+function CommentCard({
+  comment: c,
+  currentUserAccountId,
+  lang,
+  highlighted,
+  isReply,
+  replyCount = 0,
+  replyToId,
+  reactingKey,
+  pickerCommentId,
+  onPickerChange,
+  onReply,
+  onToggleReaction,
+}: {
+  comment: IssueCommentItem
+  currentUserAccountId?: string | null
+  lang: Lang
+  highlighted: boolean
+  isReply?: boolean
+  replyCount?: number
+  replyToId?: string | null
+  reactingKey: string | null
+  pickerCommentId: string | null
+  onPickerChange: (commentId: string | null) => void
+  onReply: (c: IssueCommentItem) => void
+  onToggleReaction: (commentId: string, emoji: string) => void
+}) {
+  const vi = lang === 'vi'
+  return (
+    <div
+      data-comment-id={c.id}
+      className={cn(
+        'rounded-md border p-3 text-xs transition-colors',
+        isReply && 'p-2.5',
+        replyToId === c.id
+          ? 'border-primary/60 bg-primary/10'
+          : highlighted
+            ? 'border-primary/45 bg-primary/[0.06]'
+            : isReply
+              ? 'bg-background/60 dark:bg-card/60'
+              : 'bg-muted/20',
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {c.avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.avatar} alt={c.author} className="h-5 w-5 shrink-0 rounded-full object-cover" />
+          ) : (
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+              {initialsOf(c.author)}
+            </span>
+          )}
+          <span className="truncate font-semibold">{c.author}</span>
+          {highlighted && (
+            <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              @you
+            </span>
+          )}
+          {!isReply && replyCount > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <CornerDownRight className="h-2.5 w-2.5" />
+              {vi ? `${replyCount} phản hồi` : `${replyCount} ${replyCount === 1 ? 'reply' : 'replies'}`}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[11px] text-muted-foreground">
+            {c.created ? formatDateTime(c.created, lang) : ''}
+          </span>
+          <button
+            type="button"
+            onClick={() => onReply(c)}
+            title={vi ? `Trả lời ${c.author}` : `Reply to ${c.author}`}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+          >
+            <Reply className="h-3 w-3" />
+            {vi ? 'Trả lời' : 'Reply'}
+          </button>
+        </div>
+      </div>
+      <AdfContent
+        content={c.bodyAdf}
+        fallbackText={c.body}
+        lang={lang}
+        emptyLabel={vi ? '(Trống)' : '(Empty)'}
+      />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {Object.entries(c.reactions ?? {})
+          .filter(([, users]) => Array.isArray(users) && users.length > 0)
+          .map(([emoji, users]) => {
+            const reacted = !!currentUserAccountId && users.some((u) => u.id === currentUserAccountId)
+            const busy = reactingKey === `${c.id}:${emoji}`
+            return (
+              <button
+                key={emoji}
+                type="button"
+                disabled={busy}
+                onClick={() => onToggleReaction(c.id, emoji)}
+                title={users.map((u) => u.name).join(', ')}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60',
+                  reacted
+                    ? 'border-primary/50 bg-primary/10 text-primary'
+                    : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                )}
+              >
+                <span>{emoji}</span>
+                <span className="font-mono text-[10px]">{users.length}</span>
+              </button>
+            )
+          })}
+        <Popover open={pickerCommentId === c.id} onOpenChange={(o) => onPickerChange(o ? c.id : null)}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              title={vi ? 'Thêm cảm xúc' : 'Add reaction'}
+              aria-label={vi ? 'Thêm cảm xúc' : 'Add reaction'}
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground"
+            >
+              <SmilePlus className="h-3.5 w-3.5" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-1" align="start" side="top">
+            <div className="flex items-center gap-0.5">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => onToggleReaction(c.id, emoji)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-base transition-transform hover:scale-110 hover:bg-accent"
+                  aria-label={emoji}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </div>
+  )
+}
+
 export function IssueCommentsList({
   comments,
   currentUserAccountId,
@@ -179,123 +325,75 @@ export function IssueCommentsList({
   onToggleReaction: (commentId: string, emoji: string) => void
 }) {
   const vi = lang === 'vi'
+  const threads = useMemo(() => buildCommentThreads(comments), [comments])
+  const totalReplies = useMemo(
+    () => threads.reduce((sum, thread) => sum + thread.replies.length, 0),
+    [threads],
+  )
+
   return (
     <div>
       <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         <MessageSquare className="h-3.5 w-3.5" />
         {vi ? `Bình luận (${comments.length})` : `Comments (${comments.length})`}
+        {totalReplies > 0 && (
+          <span className="font-normal normal-case tracking-normal text-muted-foreground/80">
+            · {vi ? `${totalReplies} phản hồi` : `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`}
+          </span>
+        )}
       </h3>
-      {comments.length === 0 ? (
+      {threads.length === 0 ? (
         <p className="text-xs italic text-muted-foreground">
           {vi ? 'Chưa có bình luận nào.' : 'No comments yet.'}
         </p>
       ) : (
-        <ul className="space-y-2.5">
-          {comments.map((c) => {
-            const highlighted = !!highlightIds?.has(c.id)
+        <ul className="space-y-3">
+          {threads.map(({ root, replies }) => {
+            const rootHighlighted = !!highlightIds?.has(root.id)
+            const replyHighlighted = replies.some((r) => !!highlightIds?.has(r.id))
+            const threadHasMention = rootHighlighted || replyHighlighted
             return (
-              <li
-                key={c.id}
-                className={cn(
-                  'rounded-md border p-3 text-xs transition-colors',
-                  replyToId === c.id
-                    ? 'border-primary/60 bg-primary/10'
-                    : highlighted
-                      ? 'border-primary/40 bg-primary/[0.04]'
-                      : 'bg-muted/20',
-                )}
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {c.avatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.avatar} alt={c.author} className="h-5 w-5 shrink-0 rounded-full object-cover" />
-                    ) : (
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
-                        {initialsOf(c.author)}
-                      </span>
-                    )}
-                    <span className="truncate font-semibold">{c.author}</span>
-                    {highlighted && (
-                      <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                        @you
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-[11px] text-muted-foreground">
-                      {c.created ? formatDateTime(c.created, lang) : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onReply(c)}
-                      title={vi ? `Trả lời ${c.author}` : `Reply to ${c.author}`}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
-                    >
-                      <Reply className="h-3 w-3" />
-                      {vi ? 'Trả lời' : 'Reply'}
-                    </button>
-                  </div>
-                </div>
-                <AdfContent
-                  content={c.bodyAdf}
-                  fallbackText={c.body}
+              <li key={root.id}>
+                <CommentCard
+                  comment={root}
+                  currentUserAccountId={currentUserAccountId}
                   lang={lang}
-                  emptyLabel={vi ? '(Trống)' : '(Empty)'}
+                  highlighted={rootHighlighted}
+                  replyCount={replies.length}
+                  replyToId={replyToId}
+                  reactingKey={reactingKey}
+                  pickerCommentId={pickerCommentId}
+                  onPickerChange={onPickerChange}
+                  onReply={onReply}
+                  onToggleReaction={onToggleReaction}
                 />
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {Object.entries(c.reactions ?? {})
-                    .filter(([, users]) => Array.isArray(users) && users.length > 0)
-                    .map(([emoji, users]) => {
-                      const reacted = !!currentUserAccountId && users.some((u) => u.id === currentUserAccountId)
-                      const busy = reactingKey === `${c.id}:${emoji}`
-                      return (
-                        <button
-                          key={emoji}
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onToggleReaction(c.id, emoji)}
-                          title={users.map((u) => u.name).join(', ')}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60',
-                            reacted
-                              ? 'border-primary/50 bg-primary/10 text-primary'
-                              : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
-                          )}
-                        >
-                          <span>{emoji}</span>
-                          <span className="font-mono text-[10px]">{users.length}</span>
-                        </button>
-                      )
-                    })}
-                  <Popover open={pickerCommentId === c.id} onOpenChange={(o) => onPickerChange(o ? c.id : null)}>
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        title={vi ? 'Thêm cảm xúc' : 'Add reaction'}
-                        aria-label={vi ? 'Thêm cảm xúc' : 'Add reaction'}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground"
-                      >
-                        <SmilePlus className="h-3.5 w-3.5" />
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-1" align="start" side="top">
-                      <div className="flex items-center gap-0.5">
-                        {REACTION_EMOJIS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => onToggleReaction(c.id, emoji)}
-                            className="flex h-7 w-7 items-center justify-center rounded-md text-base transition-transform hover:scale-110 hover:bg-accent"
-                            aria-label={emoji}
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    </PopoverContent>
-                  </Popover>
-                </div>
+                {replies.length > 0 && (
+                  <ul
+                    className={cn(
+                      'ml-4 mt-2 space-y-2 border-l-2 pl-3',
+                      threadHasMention ? 'border-primary/45' : 'border-border',
+                    )}
+                    aria-label={vi ? `Các phản hồi cho bình luận của ${root.author}` : `Replies to ${root.author}'s comment`}
+                  >
+                    {replies.map((reply) => (
+                      <li key={reply.id}>
+                        <CommentCard
+                          comment={reply}
+                          currentUserAccountId={currentUserAccountId}
+                          lang={lang}
+                          highlighted={!!highlightIds?.has(reply.id)}
+                          isReply
+                          replyToId={replyToId}
+                          reactingKey={reactingKey}
+                          pickerCommentId={pickerCommentId}
+                          onPickerChange={onPickerChange}
+                          onReply={onReply}
+                          onToggleReaction={onToggleReaction}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             )
           })}

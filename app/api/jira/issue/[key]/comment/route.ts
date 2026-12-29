@@ -4,7 +4,8 @@ import { clearCacheFor, errorResponse, getJiraConfig, jiraFetch } from '@/lib/ji
 export const dynamic = 'force-dynamic';
 
 type MentionInput = { accountId: string; name: string }
-type ReplyToInput = { author?: string; excerpt?: string }
+type ReplyToInput = { id?: string; author?: string; excerpt?: string }
+const COMMENT_ID_RE = /^\d+$/
 
 function buildParagraphContent(line: string, mentions: MentionInput[]): Record<string, unknown>[] {
   if (!line) return []
@@ -66,6 +67,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ key: string }>
       : [];
     const cfg = await getJiraConfig();
     const content: Record<string, unknown>[] = [];
+    const replyToId = typeof b.replyTo?.id === 'string' && COMMENT_ID_RE.test(b.replyTo.id.trim())
+      ? b.replyTo.id.trim()
+      : '';
     const replyAuthor = typeof b.replyTo?.author === 'string' ? b.replyTo.author.trim().slice(0, 120) : '';
     const replyExcerpt = typeof b.replyTo?.excerpt === 'string' ? b.replyTo.excerpt.replace(/\s+/g, ' ').trim().slice(0, 180) : '';
     if (replyAuthor || replyExcerpt) {
@@ -80,13 +84,21 @@ export async function POST(req: Request, ctx: { params: Promise<{ key: string }>
     for (const line of text.split(/\r?\n/).slice(0, 500)) {
       content.push({ type: 'paragraph', content: buildParagraphContent(line, mentions) });
     }
-    await jiraFetch(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, {
+    const created = await jiraFetch<{ id?: string | number }>(cfg, `/rest/api/3/issue/${encodeURIComponent(key)}/comment`, {
       method: 'POST',
       body: { body: { type: 'doc', version: 1, content } },
       cacheable: false,
     });
+    const createdId = created?.id != null ? String(created.id).trim() : '';
+    if (replyToId && COMMENT_ID_RE.test(createdId)) {
+      await jiraFetch(cfg, `/rest/api/3/comment/${encodeURIComponent(createdId)}/properties/delivery-hub-reply-to`, {
+        method: 'PUT',
+        body: { parentId: replyToId },
+        cacheable: false,
+      }).catch(() => {});
+    }
     clearCacheFor(cfg.ownerKey);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, id: createdId || null });
   } catch (e) {
     return errorResponse(e);
   }

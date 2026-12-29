@@ -36,7 +36,7 @@ export function LoginClient({ error, configured }: { error: string | null; confi
       <div className="w-full max-w-sm rounded-xl border bg-card p-6 shadow-sm">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8] dark:text-white">
               <BarChart3 className="h-5 w-5" />
             </span>
             <div className="leading-tight">

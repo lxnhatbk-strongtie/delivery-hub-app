@@ -250,7 +250,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           collapsed && 'lg:justify-center lg:gap-0 lg:px-0',
         )}
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8] dark:text-white">
           <BarChart3 className="h-5 w-5" />
         </span>
         <span className={cn('min-w-0 leading-tight', collapsed && 'lg:hidden')}>

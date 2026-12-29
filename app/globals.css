@@ -8,6 +8,8 @@
     --background: 216 24% 96.5%;
     --foreground: 222 47% 11%;
 
+    --surface-chrome: 0 0% 100%;
+
     --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
 
@@ -63,43 +65,46 @@
 
   .dark {
     color-scheme: dark;
-    --background: 222 44% 7%;
-    --foreground: 210 38% 96%;
+    /* Antigravity-inspired neutral obsidian & graphite palette */
+    --background: 228 11% 7.8%;       /* #121316 */
+    --foreground: 216 14% 92%;        /* #E8EAED */
 
-    --card: 222 36% 10.5%;
-    --card-foreground: 210 38% 96%;
+    --surface-chrome: 228 10% 9.4%;   /* #15161A sidebar/header chrome */
 
-    --popover: 222 38% 9.5%;
-    --popover-foreground: 210 38% 96%;
+    --card: 228 9% 11.2%;             /* #1A1B1F */
+    --card-foreground: 216 14% 92%;
 
-    --primary: 26 95% 56%;
-    --primary-foreground: 222 47% 10%;
+    --popover: 228 10% 12.8%;         /* #1E1F24 */
+    --popover-foreground: 216 14% 92%;
 
-    --secondary: 218 24% 16%;
-    --secondary-foreground: 210 38% 96%;
+    --primary: 217 85% 70%;           /* #71A4F4 calm Antigravity blue */
+    --primary-foreground: 225 18% 9%; /* #13151B */
 
-    --muted: 218 24% 15.5%;
-    --muted-foreground: 215 16% 65%;
+    --secondary: 225 9% 15.5%;        /* #24262B */
+    --secondary-foreground: 216 14% 92%;
 
-    --accent: 218 24% 17%;
-    --accent-foreground: 210 38% 98%;
+    --muted: 225 9% 14%;              /* #202227 */
+    --muted-foreground: 220 8% 60%;   /* #9196A1 */
 
-    --destructive: 0 75% 60%;
+    --accent: 225 9% 16.5%;           /* #26282E */
+    --accent-foreground: 210 17% 95%; /* #F0F2F4 */
+
+    --destructive: 0 72% 65%;         /* #E66767 */
     --destructive-foreground: 0 0% 98%;
 
-    --border: 218 22% 18%;
-    --input: 218 22% 20%;
-    --ring: 26 95% 56%;
+    --border: 225 8% 18%;             /* #2A2C32 crisp hairline */
+    --input: 225 8% 21%;              /* #31343B */
+    --ring: 217 85% 70%;
 
-    --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.15), 0 1px 2px -1px rgb(0 0 0 / 0.15);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.2), 0 2px 4px -2px rgb(0 0 0 / 0.15);
-    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.25), 0 4px 6px -4px rgb(0 0 0 / 0.15);
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
+    --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.38), 0 2px 4px -2px rgb(0 0 0 / 0.25);
+    --shadow-lg: 0 12px 28px -4px rgb(0 0 0 / 0.45), 0 4px 10px -4px rgb(0 0 0 / 0.28);
 
-    --chart-1: 26 95% 55%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 32 90% 58%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --chart-1: 217 85% 70%;
+    --chart-2: 158 55% 50%;
+    --chart-3: 36 88% 62%;
+    --chart-4: 258 65% 72%;
+    --chart-5: 345 70% 65%;
   }
 }
 
@@ -122,8 +127,8 @@
   }
 
   ::selection {
-    background-color: hsl(var(--primary) / 0.2);
-    color: hsl(var(--primary));
+    background-color: hsl(var(--primary) / 0.22);
+    color: hsl(var(--foreground));
   }
 
   /* scrollbar thumbs show while the pointer is over the scrolling element, never as a permanent bar */
@@ -156,7 +161,7 @@
 
   .dark .hero-gradient {
     background:
-      radial-gradient(ellipse 60% 50% at 50% -10%, hsl(26 95% 56% / 0.14), transparent),
-      radial-gradient(ellipse 40% 40% at 80% 0%, hsl(215 60% 50% / 0.08), transparent);
+      radial-gradient(ellipse 60% 50% at 50% -10%, hsl(217 85% 70% / 0.08), transparent),
+      radial-gradient(ellipse 40% 40% at 80% 0%, hsl(225 14% 55% / 0.05), transparent);
   }
 }

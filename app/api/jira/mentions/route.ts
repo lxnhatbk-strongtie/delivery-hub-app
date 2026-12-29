@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
+import { countRepliesByCommentId, extractCommentParentId } from '@/lib/comment-threads';
 import { errorResponse, getJiraConfig, jiraFetch, JiraError, mapLimit } from '@/lib/jira';
 
 export const dynamic = 'force-dynamic';
 
 type MentionComment = {
   id: string;
+  parentId?: unknown;
+  properties?: unknown;
   author: { accountId?: string; displayName?: string; accountType?: string };
   body?: unknown;
   renderedBody?: string;
@@ -63,17 +66,22 @@ export async function GET() {
       if (!key) return [];
       const comments = await jiraFetch<{ comments?: MentionComment[] }>(
         cfg,
-        `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=100&expand=renderedBody`,
+        `/rest/api/3/issue/${encodeURIComponent(key)}/comment?orderBy=-created&maxResults=100&expand=renderedBody,properties`,
         { cacheable: false },
       ).catch(() => ({ comments: [] as MentionComment[] }));
 
-      return (comments.comments ?? [])
+      const allComments = comments.comments ?? [];
+      const replyCounts = countRepliesByCommentId(allComments);
+
+      return allComments
         .filter((comment) => {
           if (comment.author?.accountId === accountId) return false;
           return findMentions(comment.body, accountId);
         })
         .map((comment) => ({
           id: comment.id,
+          parentId: extractCommentParentId(comment),
+          replyCount: replyCounts.get(String(comment.id)) ?? 0,
           key,
           summary: issue.fields?.summary ?? key,
           status: issue.fields?.status?.name ?? '',
