@@ -120,7 +120,7 @@ export function MentionNotifications() {
       </button>
 
       {open && (
-        <div role="dialog" aria-label={label} className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg">
+        <div role="dialog" aria-label={label} className="absolute right-0 top-10 z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-lg border bg-card shadow-lg dark:bg-popover">
           <div className="border-b px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-semibold">{vi ? 'Thông báo mention' : 'Mention notifications'}</div>
@@ -206,6 +206,11 @@ export function MentionNotifications() {
                       {group.count > 1 && (
                         <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                           {vi ? `${group.count} lượt mention` : `${group.count} mentions`}
+                        </span>
+                      )}
+                      {(mention.replyCount ?? 0) > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {vi ? `${mention.replyCount} phản hồi` : `${mention.replyCount} ${mention.replyCount === 1 ? 'reply' : 'replies'}`}
                         </span>
                       )}
                       {elapsed && <span className="text-[11px] text-muted-foreground">{elapsed}</span>}

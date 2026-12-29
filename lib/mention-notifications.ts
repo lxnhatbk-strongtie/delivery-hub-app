@@ -1,5 +1,7 @@
 export type Mention = {
   id: string
+  parentId?: string | null
+  replyCount?: number
   key: string
   summary: string
   status: string

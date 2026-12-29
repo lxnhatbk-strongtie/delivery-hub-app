@@ -44,10 +44,12 @@ export function IssueDetailDrawer({
   issueKey,
   onClose,
   lang,
+  highlightIds,
 }: {
   issueKey: string | null
   onClose: () => void
   lang: Lang
+  highlightIds?: ReadonlySet<string>
 }) {
   const vi = lang === 'vi'
   const [navStack, setNavStack] = useState<string[]>([])
@@ -127,9 +129,9 @@ export function IssueDetailDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
-        className="flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-2xl"
+        className="flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -271,6 +273,7 @@ export function IssueDetailDrawer({
                 comments={data.comments}
                 currentUserAccountId={data.currentUserAccountId}
                 lang={lang}
+                highlightIds={activeKey === issueKey ? highlightIds : undefined}
                 replyToId={commentsState.replyTo?.id}
                 reactingKey={commentsState.reactingKey}
                 pickerCommentId={commentsState.pickerCommentId}

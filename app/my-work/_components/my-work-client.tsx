@@ -177,6 +177,12 @@ export function MyWorkClient() {
     [activeGroup],
   )
 
+  const drawerMentionIds = useMemo(() => {
+    if (!mobileDrawerKey) return undefined
+    const group = groups.find((g) => g.key === mobileDrawerKey)
+    return group ? new Set(group.mentions.map((m) => m.id)) : undefined
+  }, [groups, mobileDrawerKey])
+
   const updateReactions = useCallback((commentId: string, reactions: ReactionMap) => {
     setDetail((cur) =>
       cur
@@ -381,6 +387,11 @@ export function MyWorkClient() {
                                   {vi ? `${group.count} lượt nhắc` : `${group.count} mentions`}
                                 </span>
                               )}
+                              {(m.replyCount ?? 0) > 0 && (
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  {vi ? `${m.replyCount} phản hồi` : `${m.replyCount} ${m.replyCount === 1 ? 'reply' : 'replies'}`}
+                                </span>
+                              )}
                               {elapsed && <span className="text-[11px] text-muted-foreground">· {elapsed}</span>}
                             </div>
                           </button>
@@ -548,7 +559,12 @@ export function MyWorkClient() {
         </>
       )}
 
-      <IssueDetailDrawer issueKey={mobileDrawerKey} onClose={() => setMobileDrawerKey(null)} lang={lang} />
+      <IssueDetailDrawer
+        issueKey={mobileDrawerKey}
+        onClose={() => setMobileDrawerKey(null)}
+        lang={lang}
+        highlightIds={drawerMentionIds}
+      />
     </div>
   )
 }

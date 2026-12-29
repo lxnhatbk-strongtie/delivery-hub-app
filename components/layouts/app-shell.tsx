@@ -56,7 +56,7 @@ export function AppShell({
         aria-modal={sidebarOpen ? 'true' : undefined}
         aria-label={lang === 'vi' ? 'Menu điều hướng' : 'Navigation menu'}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-card/95 backdrop-blur-sm transition-[width,transform] duration-normal ease-out lg:translate-x-0 print:hidden',
+          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-[hsl(var(--surface-chrome)/0.96)] backdrop-blur-sm transition-[width,transform] duration-normal ease-out lg:translate-x-0 print:hidden',
           collapsed && 'lg:w-[68px]',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full',
         )}
@@ -78,7 +78,7 @@ export function AppShell({
       {/* Main area */}
       <div className={cn('transition-[padding] duration-normal ease-out print:pl-0', collapsed ? 'lg:pl-[68px]' : 'lg:pl-60')}>
         {/* Header */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border/80 bg-card/85 px-4 backdrop-blur-md sm:px-6 print:hidden">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border/80 bg-[hsl(var(--surface-chrome)/0.88)] px-4 backdrop-blur-md sm:px-6 print:hidden">
           <Button
             variant="ghost"
             size="icon"
