@@ -1,6 +1,7 @@
 'use client'
 
 import React, { createContext, useContext, useEffect, useState } from 'react'
+import { refreshAppBadge } from '@/lib/app-badge'
 
 export type Lang = 'vi' | 'en'
 
@@ -35,6 +36,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
           setLangState(saved)
           document.documentElement.lang = saved
           document.title = TITLES[saved]
+          refreshAppBadge()
         }
       } catch {
         // ignore storage errors
@@ -49,6 +51,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.setItem(STORAGE_KEY, next)
       document.documentElement.lang = next
       document.title = TITLES[next]
+      refreshAppBadge()
     } catch {
       // ignore storage errors
     }
