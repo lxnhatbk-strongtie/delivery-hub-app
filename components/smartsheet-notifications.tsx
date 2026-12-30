@@ -1,13 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, FileSpreadsheet, Loader2, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
 import { type FeedbackStatus } from '@/lib/feedback-apps'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { safeHttpUrl } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { daysBetween, todayVN } from '@/lib/week'
@@ -81,26 +82,28 @@ export function SmartsheetNotifications() {
     return () => { alive = false; window.removeEventListener('storage', onStorage) }
   }, [])
 
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const data = await fetchJson<{ configured: boolean; notifications: SmartsheetNotification[] }>('/api/feedback/notifications')
-        if (alive) {
-          setConfigured(data.configured !== false)
-          setItems(data.notifications ?? [])
-          setError(null)
-        }
-      } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'Smartsheet error')
-      } finally {
-        if (alive) setLoading(false)
-      }
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchJson<{ configured: boolean; notifications: SmartsheetNotification[] }>('/api/feedback/notifications')
+      setConfigured(data.configured !== false)
+      setItems(data.notifications ?? [])
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Smartsheet error')
+    } finally {
+      setLoading(false)
     }
+  }, [])
+
+  useEffect(() => {
     void load()
     const timer = window.setInterval(load, 60_000)
-    return () => { alive = false; window.clearInterval(timer) }
-  }, [])
+    return () => { window.clearInterval(timer) }
+  }, [load])
+
+  useGlobalRefresh(() => {
+    void load()
+  })
 
   useEffect(() => {
     if (!open) return

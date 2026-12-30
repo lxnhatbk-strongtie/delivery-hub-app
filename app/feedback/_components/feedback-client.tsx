@@ -7,8 +7,8 @@ import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { RefreshButton } from '@/components/refresh-button'
 import { Input } from '@/components/ui/input'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -104,6 +104,8 @@ export function FeedbackClient() {
     queueMicrotask(() => load(false, initialHidden))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useGlobalRefresh(() => load(true))
 
   const allApps = useMemo(() => data?.allApps ?? [], [data])
   const configuredIdSet = useMemo(() => new Set(allApps.map((a) => a.sheetId)), [allApps])
@@ -357,7 +359,6 @@ export function FeedbackClient() {
               </PopoverContent>
             </Popover>
           )}
-          <RefreshButton onRefresh={() => load(true)} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
         </div>
       </div>
 

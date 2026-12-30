@@ -21,7 +21,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { RefreshButton } from '@/components/refresh-button'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
@@ -321,6 +321,11 @@ export function MyWorkClient() {
   const currentRawCount = view === 'mentions' ? mentions.length : focusIssues.length
   const currentFilteredCount = view === 'mentions' ? filteredGroups.length : filteredFocus.length
 
+  useGlobalRefresh(() => {
+    void loadAll()
+    if (activeKey) void loadDetail(activeKey)
+  })
+
   return (
     <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-4">
       <PageHeader
@@ -348,7 +353,6 @@ export function MyWorkClient() {
                 {vi ? 'Lúc' : 'At'} {formatTimeShort(fetchedAt, lang)}
               </span>
             )}
-            <RefreshButton onRefresh={loadAll} loading={isCurrentLoading} label={vi ? 'Làm mới' : 'Refresh'} />
           </>
         }
       />

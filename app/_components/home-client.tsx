@@ -11,6 +11,7 @@ import { useLanguage, type Lang } from '@/components/language-provider'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { fetchJson, savePinned, type Project, type Settings } from '@/lib/api-client'
 import { pctOf } from '@/lib/stages'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { cn } from '@/lib/utils'
 import { getActiveStats, ProjectCard, type ProjectStats } from './project-card'
 import { UnreadMentionsStrip, type OpenIssueOptions } from './unread-mentions-strip'
@@ -84,6 +85,10 @@ export function HomeClient() {
     queueMicrotask(() => { if (alive) void load(scope) })
     return () => { alive = false }
   }, [scope, load])
+
+  useGlobalRefresh(() => {
+    if (scope) void load(scope)
+  })
 
   useEffect(() => {
     let alive = true

@@ -17,6 +17,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   Settings,
   Sun,
   UserRound,
@@ -30,6 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useLanguage } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
 import { initialsOf } from '@/lib/format'
+import { triggerGlobalRefresh } from '@/lib/global-refresh'
 import { cn } from '@/lib/utils'
 
 const SIDEBAR_KEY = 'delivery-hub-sidebar-collapsed'
@@ -213,6 +215,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const vi = lang === 'vi'
   const current = NAV.find((n) => isActive(pathname, n.href))
   const [collapsed, setCollapsed] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -230,6 +233,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       try { localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0') } catch {}
       return next
     })
+  }
+
+  const handleGlobalRefresh = () => {
+    setRefreshing(true)
+    triggerGlobalRefresh()
+    window.setTimeout(() => setRefreshing(false), 700)
   }
 
   const projectMatch = /^\/project\/([^/]+)/.exec(pathname)
@@ -325,6 +334,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       </div>
       <div className="flex items-center gap-1.5 sm:gap-2">
         <CommandPalette />
+        <button
+          type="button"
+          onClick={handleGlobalRefresh}
+          title={vi ? 'Làm mới dữ liệu' : 'Refresh'}
+          aria-label={vi ? 'Làm mới dữ liệu' : 'Refresh'}
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50 text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+        </button>
         <MentionNotifications />
         <SmartsheetNotifications />
         <AccountPreferencesMenu />

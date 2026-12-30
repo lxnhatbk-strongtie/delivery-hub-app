@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Lang } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { cn } from '@/lib/utils'
 import { fmtVN, todayVN } from '@/lib/week'
 
@@ -36,6 +37,12 @@ export function UpcomingReleases({ lang }: { lang: Lang }) {
       .catch(() => alive && setItems([]))
     return () => { alive = false }
   }, [])
+
+  useGlobalRefresh(() => {
+    fetchJson<{ releases: UpcomingRelease[] }>('/api/jira/releases/upcoming')
+      .then((r) => setItems(r?.releases ?? []))
+      .catch(() => {})
+  })
 
   useEffect(() => {
     const el = rowRef.current

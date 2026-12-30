@@ -5,7 +5,7 @@ import { Bookmark, ChevronLeft, ChevronRight, ChevronsUpDown, Clock, Search, Tra
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
-import { RefreshButton } from '@/components/refresh-button'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -247,6 +247,11 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
     { id: 'month', label: vi ? 'Theo tháng' : 'Monthly' },
   ]
 
+  useGlobalRefresh(() => {
+    const canRun = mode === 'release' ? validPairs.length > 0 : selected.length > 0
+    if (canRun) void generate(true)
+  })
+
   return (
     <div className="mx-auto w-full max-w-[1920px] space-y-5">
       <div className="no-print">
@@ -352,8 +357,6 @@ export function ReportClient({ initialProjects, initialStart, initialMode, initi
                 {vi ? 'Lúc' : 'At'} {formatTimeShort(report.generatedAt, lang)}
               </span>
             )}
-
-            <RefreshButton iconOnly label={vi ? 'Làm mới' : 'Refresh'} onRefresh={() => generate(true)} loading={loading} disabled={mode === 'release' ? validPairs.length === 0 : selected.length === 0} />
           </div>
         </div>
 

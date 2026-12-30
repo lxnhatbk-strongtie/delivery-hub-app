@@ -6,7 +6,7 @@ import { AlertTriangle, BarChart2, ChevronDown, Clock, Crown, LayoutGrid, Messag
 import { PageHeader } from '@/components/layouts/page-header'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { RefreshButton } from '@/components/refresh-button'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -472,6 +472,8 @@ export function TeamClient() {
 
   const baseUrl = data?.baseUrl ?? ''
 
+  useGlobalRefresh(load)
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -504,7 +506,6 @@ export function TeamClient() {
                 {vi ? 'Lúc' : 'At'} {formatTimeShort(fetchedAt, lang)}
               </span>
             )}
-            <RefreshButton onRefresh={load} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
           </>
         }
       />

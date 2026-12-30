@@ -10,6 +10,7 @@ import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
 import { formatRelativeTime } from '@/lib/format'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import {
   countUnreadMentionGroups,
   groupMentionsByIssue,
@@ -39,32 +40,31 @@ export function MentionNotifications() {
     onError: handleStorageError,
   })
 
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
-      try {
-        const data = await fetchJson<{ baseUrl: string; mentions: Mention[] }>('/api/jira/mentions')
-        if (alive) {
-          setBaseUrl(data.baseUrl)
-          setMentions(data.mentions)
-          setError(null)
-        }
-      } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'JIRA error')
-      } finally {
-        if (alive) {
-          setLoading(false)
-          setNow(Date.now())
-        }
-      }
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchJson<{ baseUrl: string; mentions: Mention[] }>('/api/jira/mentions')
+      setBaseUrl(data.baseUrl)
+      setMentions(data.mentions)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'JIRA error')
+    } finally {
+      setLoading(false)
+      setNow(Date.now())
     }
+  }, [])
+
+  useEffect(() => {
     void load()
     const timer = window.setInterval(load, 60_000)
     return () => {
-      alive = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [load])
+
+  useGlobalRefresh(() => {
+    void load()
+  })
 
   useEffect(() => {
     if (!open) return

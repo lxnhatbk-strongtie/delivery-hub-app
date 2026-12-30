@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, CalendarDays, ExternalLink, FileText, Tag } from 'lucide-react'
 import { AbacusDashboard, VizData, VizManifest, VizTile } from '@/components/viz/abacus-dashboard'
 import { Button } from '@/components/ui/button'
-import { RefreshButton } from '@/components/refresh-button'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage, Lang } from '@/components/language-provider'
 import { StagePipeline } from '@/components/stage-pipeline'
@@ -233,6 +233,8 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
   const selectedOpt = ver !== 'all' ? data?.versionOptions?.find((v) => v.name === ver) : undefined
   const stageInfo = STAGES.find((s) => s.id === stageFilter)
 
+  useGlobalRefresh(() => load(selectedVersion, true))
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -260,7 +262,6 @@ export function ProjectClient({ projectKey, initialVersion = null }: { projectKe
               </select>
             </div>
           )}
-          <RefreshButton onRefresh={() => load(selectedVersion, true)} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
           <Button variant="outline" size="sm" asChild>
             <Link href={reportHref}><FileText className="mr-1.5 h-4 w-4" />{vi ? 'Báo cáo' : 'Report'}</Link>
           </Button>

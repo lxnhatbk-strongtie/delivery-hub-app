@@ -15,6 +15,7 @@ import {
 } from '@/lib/mention-notifications'
 import { statusColor } from '@/lib/stages'
 import { formatFocusAction } from '@/lib/focus-action'
+import { useGlobalRefresh } from '@/lib/global-refresh'
 import { cn } from '@/lib/utils'
 import type { FocusIssue } from '@/app/api/jira/in-focus/route'
 
@@ -55,6 +56,19 @@ export function UnreadMentionsStrip({
   const [focusLoading, setFocusLoading] = useState(true)
   const { seen, ready, markRead, toggleGroupRead } = useMentionSeen()
 
+  const reload = () => {
+    setMentionsLoading(true)
+    setFocusLoading(true)
+    fetchJson<{ mentions: Mention[] }>('/api/jira/mentions')
+      .then((res) => setMentions(res?.mentions ?? []))
+      .catch(() => {})
+      .finally(() => setMentionsLoading(false))
+    fetchJson<{ issues: FocusIssue[] }>('/api/jira/in-focus')
+      .then((res) => setFocusIssues(res?.issues ?? []))
+      .catch(() => {})
+      .finally(() => setFocusLoading(false))
+  }
+
   useEffect(() => {
     let alive = true
     fetchJson<{ mentions: Mention[] }>('/api/jira/mentions')
@@ -67,6 +81,8 @@ export function UnreadMentionsStrip({
       .finally(() => { if (alive) setFocusLoading(false) })
     return () => { alive = false }
   }, [])
+
+  useGlobalRefresh(reload)
 
   const allGroups = useMemo(() => groupMentionsByIssue(mentions), [mentions])
   const unreadCount = useMemo(() => {
