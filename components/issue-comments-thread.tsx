@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CornerDownRight, Loader2, MessageSquare, Reply, Send, SmilePlus, X } from 'lucide-react'
+import { ArrowDownUp, CornerDownRight, Loader2, MessageSquare, Reply, Send, SmilePlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -325,7 +325,17 @@ export function IssueCommentsList({
   onToggleReaction: (commentId: string, emoji: string) => void
 }) {
   const vi = lang === 'vi'
+  const [newestFirst, setNewestFirst] = useState(true)
   const threads = useMemo(() => buildCommentThreads(comments), [comments])
+  const orderedThreads = useMemo(() => {
+    if (!newestFirst) return threads
+    const latestTs = (t: (typeof threads)[number]) => {
+      const last = t.replies.length > 0 ? t.replies[t.replies.length - 1] : t.root
+      const ms = last.created ? Date.parse(last.created) : NaN
+      return Number.isFinite(ms) ? ms : 0
+    }
+    return [...threads].sort((a, b) => latestTs(b) - latestTs(a))
+  }, [threads, newestFirst])
   const totalReplies = useMemo(
     () => threads.reduce((sum, thread) => sum + thread.replies.length, 0),
     [threads],
@@ -333,22 +343,37 @@ export function IssueCommentsList({
 
   return (
     <div>
-      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        <MessageSquare className="h-3.5 w-3.5" />
-        {vi ? `Bình luận (${comments.length})` : `Comments (${comments.length})`}
-        {totalReplies > 0 && (
-          <span className="font-normal normal-case tracking-normal text-muted-foreground/80">
-            · {vi ? `${totalReplies} phản hồi` : `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`}
-          </span>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <MessageSquare className="h-3.5 w-3.5" />
+          {vi ? `Bình luận (${comments.length})` : `Comments (${comments.length})`}
+          {totalReplies > 0 && (
+            <span className="font-normal normal-case tracking-normal text-muted-foreground/80">
+              · {vi ? `${totalReplies} phản hồi` : `${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}`}
+            </span>
+          )}
+        </h3>
+        {threads.length > 1 && (
+          <button
+            type="button"
+            onClick={() => setNewestFirst((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            title={vi ? 'Đổi thứ tự bình luận' : 'Toggle comment order'}
+          >
+            <ArrowDownUp className="h-3 w-3" />
+            {newestFirst
+              ? (vi ? 'Mới nhất trước' : 'Newest first')
+              : (vi ? 'Cũ nhất trước' : 'Oldest first')}
+          </button>
         )}
-      </h3>
-      {threads.length === 0 ? (
+      </div>
+      {orderedThreads.length === 0 ? (
         <p className="text-xs italic text-muted-foreground">
           {vi ? 'Chưa có bình luận nào.' : 'No comments yet.'}
         </p>
       ) : (
         <ul className="space-y-3">
-          {threads.map(({ root, replies }) => {
+          {orderedThreads.map(({ root, replies }) => {
             const rootHighlighted = !!highlightIds?.has(root.id)
             const replyHighlighted = replies.some((r) => !!highlightIds?.has(r.id))
             const threadHasMention = rootHighlighted || replyHighlighted
