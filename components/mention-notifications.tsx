@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Bell, BellRing, ExternalLink, Loader2 } from 'lucide-react'
+import { ArrowRight, Bell, BellRing, ExternalLink, Loader2, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { useLanguage } from '@/components/language-provider'
@@ -34,7 +34,7 @@ export function MentionNotifications() {
     toast.error(vi ? 'Không thể lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to save read state in the browser.')
   }, [vi])
 
-  const { seen, ready: seenReady, storageError, markRead } = useMentionSeen({
+  const { seen, ready: seenReady, storageError, markRead, toggleGroupRead } = useMentionSeen({
     strict: true,
     onError: handleStorageError,
   })
@@ -178,25 +178,26 @@ export function MentionNotifications() {
               const isUnread = seenReady && isMentionGroupUnread(group, seen)
               const elapsed = formatRelativeTime(mention.created, now, vi)
               return (
-                <a
+                <div
                   key={group.key}
-                  href={issueUrl(baseUrl, mention.key)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => {
-                    markRead(group.mentions)
-                    setOpen(false)
-                  }}
-                  className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
+                  className="group flex items-start gap-2 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
                 >
-                  <div className={`mt-1 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-primary' : 'bg-transparent'}`} />
-                  <div className="min-w-0 flex-1">
+                  <div className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-primary' : 'bg-transparent'}`} />
+                  <a
+                    href={issueUrl(baseUrl, mention.key)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      markRead(group.mentions)
+                      setOpen(false)
+                    }}
+                    className="min-w-0 flex-1"
+                  >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5 font-medium">
                         <span className="shrink-0"><TypeIcon type={mention.issueType} /></span>
                         <span className="truncate">{mention.key} · {mention.summary}</span>
                       </div>
-                      <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                     </div>
                     <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                       <span className="font-medium text-foreground">{mention.author}</span> {vi ? 'đã mention bạn' : 'mentioned you'}: {mention.text}
@@ -215,8 +216,34 @@ export function MentionNotifications() {
                       )}
                       {elapsed && <span className="text-[11px] text-muted-foreground">{elapsed}</span>}
                     </div>
+                  </a>
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!seenReady}
+                      onClick={() => toggleGroupRead(group)}
+                      title={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                      aria-label={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                      className="rounded p-1 text-muted-foreground opacity-75 transition-colors hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-40"
+                    >
+                      {isUnread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                    </button>
+                    <a
+                      href={issueUrl(baseUrl, mention.key)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        markRead(group.mentions)
+                        setOpen(false)
+                      }}
+                      title={vi ? 'Mở trên JIRA' : 'Open in JIRA'}
+                      aria-label={vi ? `Mở ${mention.key} trên JIRA` : `Open ${mention.key} in JIRA`}
+                      className="rounded p-1 text-muted-foreground opacity-75 transition-colors hover:bg-muted hover:text-primary group-hover:opacity-100"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   </div>
-                </a>
+                </div>
               )
             })}
           </div>

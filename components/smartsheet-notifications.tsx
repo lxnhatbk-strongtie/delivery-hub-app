@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, FileSpreadsheet, Loader2 } from 'lucide-react'
+import { ExternalLink, FileSpreadsheet, Loader2, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
@@ -137,6 +137,22 @@ export function SmartsheetNotifications() {
     }
   }
 
+  const toggleRead = (item: SmartsheetNotification) => {
+    if (!seenReady) return
+    try {
+      const nextSeen = readSeen()
+      const id = seenId(item)
+      if (nextSeen.has(id)) nextSeen.delete(id)
+      else nextSeen.add(id)
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
+      setSeen(nextSeen)
+    } catch {
+      setStorageError(true)
+      setSeenReady(false)
+      toast.error(vi ? 'Không thể lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to save read state in the browser.')
+    }
+  }
+
   const unread = seenReady ? items.filter((item) => !seen.has(seenId(item))).length : 0
   const label = vi ? 'Thông báo Smartsheet' : 'Smartsheet notifications'
 
@@ -237,66 +253,90 @@ export function SmartsheetNotifications() {
               const headerTitle = [appCode, country, item.title].filter(Boolean).join(' ')
               const detail = item.notes.trim()
               const elapsed = relativeDate(item.date, vi)
-              const inner = (
+              const content = (
                 <>
-                  <div className={`mt-1 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-emerald-500' : 'bg-transparent'}`} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5 font-medium" title={headerTitle}>
-                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                          {appCode}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5 font-medium" title={headerTitle}>
+                      <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                        {appCode}
+                      </span>
+                      {country && (
+                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          {country}
                         </span>
-                        {country && (
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                            {country}
-                          </span>
-                        )}
-                        <span className="min-w-0 truncate">{item.title || item.id}</span>
-                      </div>
-                      {safeExternal && <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                      )}
+                      <span className="min-w-0 truncate">{item.title || item.id}</span>
                     </div>
-                    {detail && (
-                      <div className="mt-1 line-clamp-3 text-xs text-muted-foreground">
-                        {detail}
-                      </div>
-                    )}
-                    {(item.submittedBy || elapsed) && (
-                      <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                        {item.submittedBy && (
-                          <span className="min-w-0 truncate font-medium text-foreground/80" title={item.submittedBy}>
-                            {item.submittedBy}
-                          </span>
-                        )}
-                        {item.submittedBy && elapsed && <span className="shrink-0">-</span>}
-                        {elapsed && <span className="shrink-0">{elapsed}</span>}
-                      </div>
-                    )}
                   </div>
+                  {detail && (
+                    <div className="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                      {detail}
+                    </div>
+                  )}
+                  {(item.submittedBy || elapsed) && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      {item.submittedBy && (
+                        <span className="min-w-0 truncate font-medium text-foreground/80" title={item.submittedBy}>
+                          {item.submittedBy}
+                        </span>
+                      )}
+                      {item.submittedBy && elapsed && <span className="shrink-0">-</span>}
+                      {elapsed && <span className="shrink-0">{elapsed}</span>}
+                    </div>
+                  )}
                 </>
               )
-              if (safeExternal) {
-                return (
-                  <a
-                    key={seenId(item)}
-                    href={safeExternal}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => { markRead([item]); setOpen(false) }}
-                    className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
-                  >
-                    {inner}
-                  </a>
-                )
-              }
               return (
-                <Link
+                <div
                   key={seenId(item)}
-                  href="/feedback"
-                  onClick={() => { markRead([item]); setOpen(false) }}
-                  className="flex gap-2.5 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
+                  className="group flex items-start gap-2 border-b px-3 py-3 text-sm last:border-b-0 hover:bg-accent"
                 >
-                  {inner}
-                </Link>
+                  <div className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${isUnread ? 'bg-emerald-500' : 'bg-transparent'}`} />
+                  {safeExternal ? (
+                    <a
+                      href={safeExternal}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => { markRead([item]); setOpen(false) }}
+                      className="min-w-0 flex-1"
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <Link
+                      href="/feedback"
+                      onClick={() => { markRead([item]); setOpen(false) }}
+                      className="min-w-0 flex-1"
+                    >
+                      {content}
+                    </Link>
+                  )}
+                  <div className="flex shrink-0 flex-col items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!seenReady}
+                      onClick={() => toggleRead(item)}
+                      title={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                      aria-label={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                      className="rounded p-1 text-muted-foreground opacity-75 transition-colors hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-40"
+                    >
+                      {isUnread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                    </button>
+                    {safeExternal && (
+                      <a
+                        href={safeExternal}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => { markRead([item]); setOpen(false) }}
+                        title={vi ? 'Mở trên Smartsheet' : 'Open in Smartsheet'}
+                        aria-label={vi ? 'Mở trên Smartsheet' : 'Open in Smartsheet'}
+                        className="rounded p-1 text-muted-foreground opacity-75 transition-colors hover:bg-muted hover:text-primary group-hover:opacity-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
               )
             })}
           </div>

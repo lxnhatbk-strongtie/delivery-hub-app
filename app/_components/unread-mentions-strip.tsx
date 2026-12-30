@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, AtSign, CheckCheck, Crosshair, Loader2 } from 'lucide-react'
+import { ArrowRight, AtSign, CheckCheck, Crosshair, Loader2, Mail, MailOpen } from 'lucide-react'
 import type { Lang } from '@/components/language-provider'
 import { TypeIcon } from '@/components/issue-badges'
 import { useMentionSeen } from '@/components/use-mention-seen'
@@ -53,7 +53,7 @@ export function UnreadMentionsStrip({
   const [mentionsLoading, setMentionsLoading] = useState(true)
   const [focusIssues, setFocusIssues] = useState<FocusIssue[]>([])
   const [focusLoading, setFocusLoading] = useState(true)
-  const { seen, ready, markRead } = useMentionSeen()
+  const { seen, ready, markRead, toggleGroupRead } = useMentionSeen()
 
   useEffect(() => {
     let alive = true
@@ -176,7 +176,7 @@ export function UnreadMentionsStrip({
               const m = group.latest
               const unread = ready && isMentionGroupUnread(group, seen)
               return (
-                <li key={group.key}>
+                <li key={group.key} className="group flex items-center gap-1 rounded-md transition-colors hover:bg-accent">
                   <button
                     type="button"
                     onClick={() => {
@@ -186,7 +186,7 @@ export function UnreadMentionsStrip({
                         siblingKeys: topMentionKeys,
                       })
                     }}
-                    className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-accent"
+                    className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left text-xs focus:outline-none"
                   >
                     <span
                       className={cn(
@@ -225,6 +225,16 @@ export function UnreadMentionsStrip({
                         {formatRelative(m.created, lang)}
                       </span>
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => toggleGroupRead(group)}
+                    title={unread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                    aria-label={unread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
+                    className="mr-1 shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-30"
+                  >
+                    {unread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
                   </button>
                 </li>
               )
