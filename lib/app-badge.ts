@@ -7,10 +7,11 @@ const counts: Record<BadgeSource, number> = {
   smartsheet: 0,
 }
 
-const BADGE_LINK_ATTR = 'data-dh-badge'
 const TITLE_PREFIX_RE = /^\(\d+\+?\)\s+/
+let lastAppliedHref: string | null = null
+let headObserverAttached = false
 
-function drawPngBadgeFavicon(total: number): string | null {
+function drawPngFavicon(hasUnread: boolean): string | null {
   try {
     const size = 64
     const canvas = document.createElement('canvas')
@@ -61,42 +62,15 @@ function drawPngBadgeFavicon(total: number): string | null {
     ctx.lineTo(31, 17.5)
     ctx.stroke()
 
-    if (total > 0) {
-      const label = total > 99 ? '99+' : String(total)
-      const isSingle = label.length === 1
-      const isDouble = label.length === 2
-
+    // High-contrast red notification dot (crisp even at 16x16 on pinned Edge/Chrome tabs)
+    if (hasUnread) {
+      ctx.beginPath()
+      ctx.arc(48, 16, 15, 0, Math.PI * 2)
       ctx.fillStyle = '#EF4444'
+      ctx.fill()
+      ctx.lineWidth = 4.5
       ctx.strokeStyle = '#FFFFFF'
-      ctx.lineWidth = 3
-
-      if (isSingle) {
-        ctx.beginPath()
-        ctx.arc(46, 18, 16, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.stroke()
-      } else {
-        const bx = isDouble ? 24 : 14
-        const bw = isDouble ? 38 : 48
-        const by = 2
-        const bh = 32
-        const br = 16
-        ctx.beginPath()
-        ctx.moveTo(bx + br, by)
-        ctx.arcTo(bx + bw, by, bx + bw, by + bh, br)
-        ctx.arcTo(bx + bw, by + bh, bx, by + bh, br)
-        ctx.arcTo(bx, by + bh, bx, by, br)
-        ctx.arcTo(bx, by, bx + bw, by, br)
-        ctx.closePath()
-        ctx.fill()
-        ctx.stroke()
-      }
-
-      ctx.fillStyle = '#FFFFFF'
-      ctx.font = `700 ${isSingle ? 24 : isDouble ? 21 : 18}px Arial, Helvetica, sans-serif`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(label, isSingle ? 46 : isDouble ? 43 : 38, 19)
+      ctx.stroke()
     }
 
     return canvas.toDataURL('image/png')
@@ -116,26 +90,54 @@ function applyDocumentTitle(total: number): void {
   }
 }
 
+function syncFaviconLinks(href: string, type: string): void {
+  const links = Array.from(
+    document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]'),
+  )
+  if (links.length > 0) {
+    for (const link of links) {
+      if (link.type !== type) link.type = type
+      if (link.getAttribute('href') !== href) link.href = href
+    }
+  } else {
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.type = type
+    link.href = href
+    document.head.appendChild(link)
+  }
+}
+
+function ensureHeadObserver(): void {
+  if (headObserverAttached || typeof MutationObserver === 'undefined' || !document.head) return
+  headObserverAttached = true
+  const observer = new MutationObserver(() => {
+    if (!lastAppliedHref) return
+    const total = counts.jira + counts.smartsheet
+    if (total <= 0) return
+    const links = Array.from(
+      document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]'),
+    )
+    const needsSync = links.some((l) => l.getAttribute('href') !== lastAppliedHref)
+    if (needsSync) {
+      syncFaviconLinks(lastAppliedHref, lastAppliedHref.startsWith('data:image/png') ? 'image/png' : 'image/svg+xml')
+    }
+  })
+  observer.observe(document.head, { childList: true, subtree: false })
+}
+
 function applyAppBadge(): void {
   if (typeof document === 'undefined') return
   const total = counts.jira + counts.smartsheet
+  const hasUnread = total > 0
 
-  // Remove only our own dynamic badge favicon link (never touch Next.js managed <link> nodes)
-  document.head.querySelectorAll(`link[${BADGE_LINK_ATTR}="1"]`).forEach((el) => el.remove())
+  const pngHref = drawPngFavicon(hasUnread)
+  const href = pngHref ?? (hasUnread ? buildBadgedFaviconHref(total) : DEFAULT_FAVICON_HREF)
+  const type = pngHref ? 'image/png' : 'image/svg+xml'
 
-  const pngHref = drawPngBadgeFavicon(total)
-  const link = document.createElement('link')
-  link.rel = 'icon'
-  link.setAttribute(BADGE_LINK_ATTR, '1')
-  if (pngHref) {
-    link.type = 'image/png'
-    link.href = pngHref
-  } else {
-    link.type = 'image/svg+xml'
-    link.href = total > 0 ? buildBadgedFaviconHref(total) : DEFAULT_FAVICON_HREF
-  }
-  document.head.appendChild(link)
-
+  lastAppliedHref = href
+  syncFaviconLinks(href, type)
+  ensureHeadObserver()
   applyDocumentTitle(total)
 
   const nav = navigator as Navigator & {
