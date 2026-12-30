@@ -5,35 +5,36 @@
 @layer base {
   :root {
     color-scheme: light;
-    --background: 216 24% 96.5%;
-    --foreground: 222 47% 11%;
+    /* Antigravity-inspired crisp alabaster & blue light palette */
+    --background: 220 20% 98%;          /* #F8F9FB */
+    --foreground: 222 22% 13%;          /* #1A1E26 */
 
-    --surface-chrome: 0 0% 100%;
+    --surface-chrome: 220 14% 96.5%;    /* #F4F5F8 sidebar/header chrome */
 
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card: 0 0% 100%;                  /* #FFFFFF */
+    --card-foreground: 222 22% 13%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 222 22% 13%;
 
-    --primary: 24 95% 50%;
+    --primary: 217 89% 51%;             /* #1A73E8 Antigravity blue */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 215 20% 92%;
-    --secondary-foreground: 222 40% 14%;
+    --secondary: 220 14% 93.5%;         /* #ECEEF3 */
+    --secondary-foreground: 222 22% 15%;
 
-    --muted: 215 22% 93%;
-    --muted-foreground: 215 16% 43%;
+    --muted: 220 14% 94.5%;             /* #EFF1F5 */
+    --muted-foreground: 220 9% 44%;     /* #666D7A */
 
-    --accent: 215 24% 92%;
-    --accent-foreground: 222 47% 11%;
+    --accent: 217 30% 94%;              /* #EBF0F8 */
+    --accent-foreground: 222 22% 13%;
 
-    --destructive: 0 80% 54%;
+    --destructive: 0 74% 52%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 215 20% 88%;
-    --input: 215 20% 86%;
-    --ring: 24 95% 50%;
+    --border: 220 13% 89%;              /* #DFE3EA crisp hairline */
+    --input: 220 13% 85%;               /* #D4DAE4 */
+    --ring: 217 89% 51%;
 
     --radius: 0.625rem;
     --radius-sm: calc(0.625rem - 4px);
@@ -48,19 +49,19 @@
     --spacing-2xl: 48px;
     --spacing-3xl: 64px;
 
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.03), 0 1px 3px 0 rgb(0 0 0 / 0.06);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
-    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.07), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+    --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 0 0 1px rgb(15 23 42 / 0.03);
+    --shadow-md: 0 4px 10px -2px rgb(15 23 42 / 0.06), 0 2px 4px -2px rgb(15 23 42 / 0.04);
+    --shadow-lg: 0 12px 24px -4px rgb(15 23 42 / 0.08), 0 4px 8px -4px rgb(15 23 42 / 0.04);
 
     --duration-fast: 150ms;
     --duration-normal: 250ms;
     --duration-slow: 350ms;
 
-    --chart-1: 24 95% 50%;
-    --chart-2: 160 64% 40%;
-    --chart-3: 32 95% 52%;
-    --chart-4: 197 37% 24%;
-    --chart-5: 43 74% 66%;
+    --chart-1: 217 89% 51%;
+    --chart-2: 158 60% 40%;
+    --chart-3: 34 92% 52%;
+    --chart-4: 258 62% 58%;
+    --chart-5: 345 72% 56%;
   }
 
   .dark {
@@ -155,8 +156,8 @@
   /* Hero background */
   .hero-gradient {
     background:
-      radial-gradient(ellipse 60% 50% at 50% -10%, hsl(24 95% 50% / 0.10), transparent),
-      radial-gradient(ellipse 40% 40% at 80% 0%, hsl(215 60% 50% / 0.06), transparent);
+      radial-gradient(ellipse 60% 50% at 50% -10%, hsl(217 89% 51% / 0.08), transparent),
+      radial-gradient(ellipse 40% 40% at 80% 0%, hsl(215 60% 50% / 0.05), transparent);
   }
 
   .dark .hero-gradient {

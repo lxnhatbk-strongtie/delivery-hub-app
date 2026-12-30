@@ -313,11 +313,25 @@ const contactText = (c?: Cell): string => {
   return name && name.toLowerCase() !== email.toLowerCase() ? `${name} (${email})` : email
 }
 
-export async function loadFeedback(force = false, explicitOwner?: string): Promise<{ apps: FeedbackApp[]; items: FeedbackItem[] }> {
+export type FeedbackSheetSummary = { id: string; name: string; code: string; sheetId: string }
+
+export async function loadFeedback(
+  force = false,
+  explicitOwner?: string,
+  excludeSheetIds?: string[],
+): Promise<{ apps: FeedbackApp[]; allApps: FeedbackSheetSummary[]; items: FeedbackItem[] }> {
   const cfg = await getSmartsheetConfig(explicitOwner)
   requireToken(cfg)
+  const allApps: FeedbackSheetSummary[] = cfg.apps.map((a) => ({
+    id: a.id,
+    name: a.name,
+    code: a.code,
+    sheetId: a.sheetId,
+  }))
+  const excluded = new Set((excludeSheetIds ?? []).filter((id) => SHEET_ID_RE.test(id)))
+  const targetApps = excluded.size > 0 ? cfg.apps.filter((a) => !excluded.has(a.sheetId)) : cfg.apps
   const results = await Promise.all(
-    cfg.apps.map(async (app) => {
+    targetApps.map(async (app) => {
       try {
         const sheet = await loadSheet(cfg, app.sheetId, force)
         if (app.custom && sheet.name) {
@@ -371,5 +385,5 @@ export async function loadFeedback(force = false, explicitOwner?: string): Promi
     }),
   )
   const items = results.flatMap((r) => r.items).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
-  return { apps: results.map((r) => r.app), items }
+  return { apps: results.map((r) => r.app), allApps, items }
 }

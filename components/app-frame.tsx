@@ -242,22 +242,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <Link
-        href="/"
-        title="Delivery Hub"
-        className={cn(
-          'mb-6 flex items-center gap-2.5 rounded-lg px-2 pt-1 transition-all',
-          collapsed && 'lg:justify-center lg:gap-0 lg:px-0',
-        )}
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-orange-600 text-primary-foreground shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8] dark:text-white">
-          <BarChart3 className="h-5 w-5" />
+      <div className="mb-3 flex items-center gap-2 px-1 pt-0.5 lg:hidden">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1A73E8] to-[#4285F4] text-white shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8]">
+          <BarChart3 className="h-4 w-4" />
         </span>
-        <span className={cn('min-w-0 leading-tight', collapsed && 'lg:hidden')}>
-          <span className="block truncate font-display text-base font-bold tracking-tight">Delivery Hub</span>
-          <span className="block truncate text-[11px] text-muted-foreground">JIRA · Smartsheet</span>
-        </span>
-      </Link>
+        <span className="font-display text-sm font-semibold tracking-tight text-foreground">Delivery Hub</span>
+      </div>
 
       <nav className="flex flex-1 flex-col gap-1" aria-label={vi ? 'Điều hướng chính' : 'Main navigation'}>
         {NAV.map((item) => {
@@ -268,67 +258,70 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               aria-current={active ? 'page' : undefined}
-              title={collapsed ? item.label[lang] : undefined}
               className={cn(
-                'relative flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                collapsed && 'lg:justify-center lg:gap-0 lg:p-2.5',
+                'relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-medium transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 active
                   ? 'bg-primary/10 text-primary'
                   : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               )}
             >
-              {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />}
+              {active && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-primary" />}
               <Icon className="h-4 w-4 shrink-0" />
-              <span className={cn('truncate', collapsed && 'lg:hidden')}>{item.label[lang]}</span>
+              <span className="truncate">{item.label[lang]}</span>
             </Link>
           )
         })}
       </nav>
+    </div>
+  )
 
-      <div className="mt-4 hidden border-t pt-3 lg:block">
+  const header = (
+    <div className="flex flex-1 items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           onClick={toggleCollapsed}
           aria-expanded={!collapsed}
           aria-label={collapsed ? (vi ? 'Mở rộng menu' : 'Expand sidebar') : (vi ? 'Thu gọn menu' : 'Collapse sidebar')}
           title={collapsed ? (vi ? 'Mở rộng menu' : 'Expand sidebar') : (vi ? 'Thu gọn menu' : 'Collapse sidebar')}
-          className={cn(
-            'flex w-full items-center rounded-md py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            collapsed ? 'justify-center px-0' : 'gap-2.5 px-3',
-          )}
+          className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:inline-flex"
         >
           {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-          {!collapsed && <span>{vi ? 'Thu gọn menu' : 'Collapse'}</span>}
         </button>
-      </div>
-    </div>
-  )
 
-  const header = (
-    <div className="flex flex-1 items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-        <CalendarRange className="h-4 w-4 shrink-0 text-primary/80" />
-        {projectKey ? (
-          <>
-            <Link href="/" className="truncate transition-colors hover:text-foreground">
-              {current?.label[lang] ?? 'Delivery Hub'}
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
-            <span className="truncate font-mono text-xs font-semibold text-foreground">{projectKey}</span>
-          </>
-        ) : isMentionsInbox ? (
-          <>
-            <Link href="/" className="truncate transition-colors hover:text-foreground">
-              {vi ? 'Tổng quan' : 'Dashboard'}
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
-            <span className="truncate font-semibold text-foreground">{vi ? 'Hộp thư @Mentions' : '@Mentions Inbox'}</span>
-          </>
-        ) : (
-          <span className="truncate font-semibold text-foreground">
-            {current?.label[lang] ?? 'Delivery Hub'}
+        <Link href="/" title="Delivery Hub" className="flex shrink-0 items-center gap-2 rounded-lg py-0.5 pr-1">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1A73E8] to-[#4285F4] text-white shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8]">
+            <BarChart3 className="h-4 w-4" />
           </span>
-        )}
+          <span className="font-display text-[15px] font-semibold tracking-tight text-foreground">Delivery Hub</span>
+        </Link>
+
+        <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
+
+        <div className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+          <CalendarRange className="h-3.5 w-3.5 shrink-0 text-primary/80" />
+          {projectKey ? (
+            <>
+              <Link href="/" className="truncate transition-colors hover:text-foreground">
+                {current?.label[lang] ?? 'Delivery Hub'}
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+              <span className="truncate font-mono text-xs font-semibold text-foreground">{projectKey}</span>
+            </>
+          ) : isMentionsInbox ? (
+            <>
+              <Link href="/" className="truncate transition-colors hover:text-foreground">
+                {vi ? 'Tổng quan' : 'Dashboard'}
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
+              <span className="truncate font-medium text-foreground">{vi ? '@Mentions & Đang tập trung' : '@Mentions & In Focus'}</span>
+            </>
+          ) : (
+            <span className="truncate font-medium text-foreground">
+              {current?.label[lang] ?? 'Delivery Hub'}
+            </span>
+          )}
+        </div>
       </div>
       <div className="flex items-center gap-1.5 sm:gap-2">
         <CommandPalette />

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { Bell, CalendarClock } from 'lucide-react'
+import { ArrowRight, Bell, CalendarClock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Lang } from '@/components/language-provider'
@@ -56,11 +56,25 @@ export function UpcomingReleases({ lang }: { lang: Lang }) {
     Math.round((new Date(`${d}T00:00:00Z`).getTime() - new Date(`${todayVN()}T00:00:00Z`).getTime()) / 86400000)
 
   return (
-    <section className="rounded-lg bg-card p-4 shadow-sm">
-      <h2 className="mb-3 flex items-center gap-2 font-display text-base font-semibold">
-        <CalendarClock className="h-4 w-4 text-primary" />
-        {vi ? 'Release sắp tới · Engineering Technology' : 'Upcoming releases · Engineering Technology'}
-      </h2>
+    <section className="rounded-lg border bg-card p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-display text-sm font-semibold">
+          <CalendarClock className="h-4 w-4 text-primary" />
+          {vi ? 'Release sắp tới · Engineering Technology' : 'Upcoming releases · Engineering Technology'}
+          {items && (
+            <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+              {items.length}
+            </span>
+          )}
+        </h2>
+        <Link
+          href="/report?mode=release"
+          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+        >
+          {vi ? 'Báo cáo release' : 'Release Report'}
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
       {!items ? (
         <div className="flex gap-2 overflow-hidden">
           <Skeleton className="h-[116px] w-[200px] shrink-0" />

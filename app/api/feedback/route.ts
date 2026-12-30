@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getJiraConfig, mapLimit, searchIssues } from '@/lib/jira'
 import { SmartsheetError, loadFeedback } from '@/lib/smartsheet'
 import { classifyStage, Stage } from '@/lib/stages'
+import { SHEET_ID_RE } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,7 +17,11 @@ export type FeedbackJiraStatus = {
 
 export async function GET(req: NextRequest) {
   try {
-    const data = await loadFeedback(req.nextUrl.searchParams.get('refresh') === '1')
+    const rawExclude = req.nextUrl.searchParams.get('excludeSheetIds') ?? ''
+    const excludeSheetIds = rawExclude
+      ? Array.from(new Set(rawExclude.split(',').map((s) => s.trim()).filter((s) => SHEET_ID_RE.test(s)))).slice(0, 100)
+      : undefined
+    const data = await loadFeedback(req.nextUrl.searchParams.get('refresh') === '1', undefined, excludeSheetIds)
     let baseUrl = ''
     const jiraStatuses: Record<string, FeedbackJiraStatus> = {}
 

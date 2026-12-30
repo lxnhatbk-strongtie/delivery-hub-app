@@ -1,4 +1,4 @@
-import { Be_Vietnam_Pro, Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google'
+import { Inter, JetBrains_Mono } from 'next/font/google'
 import type { Metadata } from 'next'
 import './globals.css'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -9,8 +9,8 @@ import { AppFrame } from '@/components/app-frame'
 
 export const dynamic = 'force-dynamic'
 
-const beVietnam = Be_Vietnam_Pro({ subsets: ['latin', 'latin-ext', 'vietnamese'], weight: ['400', '500', '600', '700'], variable: '--font-sans' })
-const jakartaSans = Plus_Jakarta_Sans({ subsets: ['latin', 'latin-ext', 'vietnamese'], variable: '--font-display' })
+const interSans = Inter({ subsets: ['latin', 'latin-ext', 'vietnamese'], weight: ['400', '500', '600', '700'], variable: '--font-sans' })
+const interDisplay = Inter({ subsets: ['latin', 'latin-ext', 'vietnamese'], weight: ['500', '600', '700'], variable: '--font-display' })
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' })
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,12 +29,12 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
-export const viewport = { themeColor: '#F97316' }
+export const viewport = { themeColor: '#1A73E8' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${beVietnam.variable} ${jakartaSans.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
+      <body className={`${interSans.variable} ${interDisplay.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <LanguageProvider>
             <AppFrame>{children}</AppFrame>

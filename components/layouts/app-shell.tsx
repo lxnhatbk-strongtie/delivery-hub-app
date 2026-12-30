@@ -41,6 +41,21 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background">
+      {/* Full-width top header: logo + collapse toggle stay stationary */}
+      <header className="sticky top-0 z-40 flex h-14 items-center gap-2.5 border-b border-border/80 bg-[hsl(var(--surface-chrome)/0.92)] px-3 backdrop-blur-md sm:px-4 print:hidden">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 lg:hidden"
+          onClick={() => setSidebarOpen(true)}
+          aria-label={lang === 'vi' ? 'Mở menu' : 'Open menu'}
+          aria-expanded={sidebarOpen}
+        >
+          <PanelLeft className="h-4 w-4" />
+        </Button>
+        {header}
+      </header>
+
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -50,18 +65,19 @@ export function AppShell({
         />
       )}
 
-      {/* Sidebar: always full width on mobile drawer; collapsible on lg+ */}
+      {/* Navigation sidebar: sits below the top header on desktop; collapses cleanly without moving the logo */}
       <aside
         role={sidebarOpen ? 'dialog' : undefined}
         aria-modal={sidebarOpen ? 'true' : undefined}
         aria-label={lang === 'vi' ? 'Menu điều hướng' : 'Navigation menu'}
+        aria-hidden={collapsed ? undefined : undefined}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-[hsl(var(--surface-chrome)/0.96)] backdrop-blur-sm transition-[width,transform] duration-normal ease-out lg:translate-x-0 print:hidden',
-          collapsed && 'lg:w-[68px]',
+          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-[hsl(var(--surface-chrome)/0.96)] backdrop-blur-sm transition-[transform,opacity] duration-normal ease-out lg:top-14 lg:z-30 print:hidden',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+          collapsed ? 'lg:-translate-x-full lg:opacity-0 lg:pointer-events-none' : 'lg:translate-x-0 lg:opacity-100',
         )}
       >
-        <div className={cn('relative flex h-full flex-col overflow-y-auto p-3.5', collapsed && 'lg:px-2 lg:py-3.5')}>
+        <div className="relative flex h-full flex-col overflow-y-auto px-3 py-3.5">
           <Button
             variant="ghost"
             size="icon"
@@ -75,24 +91,8 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Main area */}
-      <div className={cn('transition-[padding] duration-normal ease-out print:pl-0', collapsed ? 'lg:pl-[68px]' : 'lg:pl-60')}>
-        {/* Header */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border/80 bg-[hsl(var(--surface-chrome)/0.88)] px-4 backdrop-blur-md sm:px-6 print:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 lg:hidden"
-            onClick={() => setSidebarOpen(true)}
-            aria-label={lang === 'vi' ? 'Mở menu' : 'Open menu'}
-            aria-expanded={sidebarOpen}
-          >
-            <PanelLeft className="h-5 w-5" />
-          </Button>
-          {header}
-        </header>
-
-        {/* Content */}
+      {/* Main content area */}
+      <div className={cn('transition-[padding] duration-normal ease-out print:pl-0', collapsed ? 'lg:pl-0' : 'lg:pl-60')}>
         <main className={cn('p-3 sm:p-4 lg:p-6 print:p-0', className)}>
           {children}
         </main>

@@ -1,10 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RefreshButton } from '@/components/refresh-button'
 import { Input } from '@/components/ui/input'
 import { LoadingState, StatusMessage } from '@/components/status-message'
@@ -24,10 +26,34 @@ type Item = {
   date: string | null; jiraKey: string | null; version: string; type: string; priority: string; country: string; notes: string; link: string
 }
 type JiraStatusInfo = { status: string; statusCategory: string; stage: Stage; summary: string }
-type App = { id: string; name: string; code: string; url?: string; total: number; error?: string }
-type Data = { apps: App[]; items: Item[]; baseUrl: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
+type App = { id: string; name: string; code: string; sheetId?: string; url?: string; total: number; error?: string }
+type SheetSummary = { id: string; name: string; code: string; sheetId: string }
+type Data = { apps: App[]; allApps?: SheetSummary[]; items: Item[]; baseUrl: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
 
 const PAGE = 50
+const HIDDEN_SHEETS_KEY = 'dh:feedback:hiddenSheets'
+const SHEET_ID_RE = /^\d{6,20}$/
+
+function readHiddenSheetIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_SHEETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return Array.from(new Set(parsed.map((x) => String(x).trim()).filter((id) => SHEET_ID_RE.test(id))))
+  } catch {
+    return []
+  }
+}
+
+function writeHiddenSheetIds(ids: string[]): void {
+  try {
+    if (ids.length === 0) window.localStorage.removeItem(HIDDEN_SHEETS_KEY)
+    else window.localStorage.setItem(HIDDEN_SHEETS_KEY, JSON.stringify(ids))
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function suggestedFeedbackStage(jira?: JiraStatusInfo): FeedbackStatus | null {
   if (!jira) return null
@@ -53,19 +79,61 @@ export function FeedbackClient() {
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null)
   const [createTarget, setCreateTarget] = useState<Item | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [hiddenSheetIds, setHiddenSheetIds] = useState<string[]>([])
+  const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
+  const [draftHidden, setDraftHidden] = useState<string[]>([])
 
-  const load = useCallback((refresh: boolean) => {
+  const load = useCallback((refresh: boolean, hiddenOverride?: string[]) => {
+    const excluded = hiddenOverride ?? hiddenSheetIds
+    const params = new URLSearchParams()
+    if (refresh) params.set('refresh', '1')
+    if (excluded.length > 0) params.set('excludeSheetIds', excluded.join(','))
+    const qs = params.toString()
     setLoading(true)
     setError(null)
-    fetchJson<Data>(`/api/feedback${refresh ? '?refresh=1' : ''}`)
+    fetchJson<Data>(`/api/feedback${qs ? `?${qs}` : ''}`)
       .then((d) => setData(d))
       .catch(setError)
       .finally(() => setLoading(false))
-  }, [])
+  }, [hiddenSheetIds])
 
   useEffect(() => {
-    queueMicrotask(() => load(false))
-  }, [load])
+    const initialHidden = readHiddenSheetIds()
+    setHiddenSheetIds(initialHidden)
+    setDraftHidden(initialHidden)
+    queueMicrotask(() => load(false, initialHidden))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const allApps = useMemo(() => data?.allApps ?? [], [data])
+  const configuredIdSet = useMemo(() => new Set(allApps.map((a) => a.sheetId)), [allApps])
+  const activeHiddenCount = useMemo(
+    () => hiddenSheetIds.filter((id) => configuredIdSet.has(id)).length,
+    [hiddenSheetIds, configuredIdSet],
+  )
+  const visibleSheetCount = Math.max(0, allApps.length - activeHiddenCount)
+
+  const openSheetMenu = (open: boolean) => {
+    if (open) setDraftHidden(hiddenSheetIds)
+    setSheetMenuOpen(open)
+  }
+
+  const toggleDraftSheet = (sheetId: string) => {
+    setDraftHidden((prev) => (prev.includes(sheetId) ? prev.filter((id) => id !== sheetId) : [...prev, sheetId]))
+  }
+
+  const applySheetSelection = () => {
+    const cleaned = draftHidden.filter((id) => configuredIdSet.has(id))
+    setHiddenSheetIds(cleaned)
+    writeHiddenSheetIds(cleaned)
+    setSheetMenuOpen(false)
+    if (appId !== 'all') {
+      const selected = allApps.find((a) => a.id === appId)
+      if (selected && cleaned.includes(selected.sheetId)) setAppId('all')
+    }
+    setPage(0)
+    load(false, cleaned)
+  }
 
   const items = useMemo(() => data?.items ?? [], [data])
   const jiraStatuses = useMemo(() => data?.jiraStatuses ?? {}, [data])
@@ -209,6 +277,86 @@ export function FeedbackClient() {
               {vi ? 'Lúc' : 'At'} {new Date(data.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
+          {allApps.length > 0 && (
+            <Popover open={sheetMenuOpen} onOpenChange={openSheetMenu}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    'gap-1.5',
+                    activeHiddenCount > 0 && 'border-primary/60 bg-primary/5 text-primary',
+                  )}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>{vi ? 'Chọn sheet' : 'Sheets'}</span>
+                  <span className="rounded-full bg-muted px-1.5 font-mono text-[11px] text-foreground">
+                    {visibleSheetCount}/{allApps.length}
+                  </span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-3">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">
+                      {vi ? 'Smartsheet hiển thị' : 'Visible Smartsheets'}
+                    </span>
+                    <div className="flex items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setDraftHidden([])}
+                        className="text-primary hover:underline"
+                      >
+                        {vi ? 'Chọn tất cả' : 'Select all'}
+                      </button>
+                      <span className="text-muted-foreground">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setDraftHidden(allApps.map((a) => a.sheetId))}
+                        className="text-muted-foreground hover:text-foreground hover:underline"
+                      >
+                        {vi ? 'Bỏ chọn' : 'Clear'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                    {allApps.map((s) => {
+                      const checked = !draftHidden.includes(s.sheetId)
+                      return (
+                        <label
+                          key={s.sheetId}
+                          className="flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-xs hover:bg-muted/60"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleDraftSheet(s.sheetId)}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium text-foreground">{s.name}</div>
+                            <div className="font-mono text-[10px] text-muted-foreground">{s.sheetId}</div>
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    {vi
+                      ? 'Chỉ các sheet được chọn mới được tải từ Smartsheet API. Lựa chọn được lưu trên trình duyệt này.'
+                      : 'Only selected sheets are fetched from Smartsheet API. Saved in this browser.'}
+                  </p>
+                  <div className="flex justify-end gap-2 border-t pt-2">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setSheetMenuOpen(false)}>
+                      {vi ? 'Hủy' : 'Cancel'}
+                    </Button>
+                    <Button type="button" size="sm" onClick={applySheetSelection}>
+                      {vi ? 'Áp dụng' : 'Apply'}
+                    </Button>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           <RefreshButton onRefresh={() => load(true)} loading={loading} label={vi ? 'Làm mới' : 'Refresh'} />
         </div>
       </div>
@@ -222,6 +370,28 @@ export function FeedbackClient() {
       ) : (
         <>
           <div className="print-card space-y-4 rounded-lg bg-card p-5 shadow-sm">
+            {allApps.length > 0 && visibleSheetCount === 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
+                <span>
+                  {vi
+                    ? 'Tất cả Smartsheet đang bị ẩn. Hãy chọn ít nhất 1 sheet để hiển thị phản hồi.'
+                    : 'All Smartsheets are currently hidden. Enable at least one sheet to view feedback.'}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setHiddenSheetIds([])
+                    setDraftHidden([])
+                    writeHiddenSheetIds([])
+                    load(false, [])
+                  }}
+                >
+                  {vi ? 'Hiện tất cả' : 'Show all'}
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {[{ id: 'all', name: vi ? 'Tất cả' : 'All', code: '', total: items.length, error: undefined as string | undefined }, ...(data?.apps ?? [])].map((a) => (
                 <button

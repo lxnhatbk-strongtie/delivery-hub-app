@@ -334,11 +334,13 @@ export function CommandPalette() {
         onClick={openPalette}
         title={vi ? 'Tìm nhanh & mở ticket (Ctrl+K)' : 'Quick jump & open issue (Ctrl+K)'}
         aria-label={vi ? 'Mở tìm kiếm nhanh (Ctrl+K)' : 'Open command palette (Ctrl+K)'}
-        className="inline-flex h-8 items-center gap-2 rounded-full border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/50 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-56"
       >
-        <Search className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">{vi ? 'Tìm nhanh…' : 'Search…'}</span>
-        <kbd className="hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground md:inline">
+        <span className="inline-flex items-center gap-2 truncate">
+          <Search className="h-3.5 w-3.5 shrink-0 opacity-75" />
+          <span className="hidden truncate sm:inline">{vi ? 'Tìm kiếm…' : 'Search…'}</span>
+        </span>
+        <kbd className="hidden rounded border border-border/70 bg-card/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground md:inline">
           Ctrl K
         </kbd>
       </button>

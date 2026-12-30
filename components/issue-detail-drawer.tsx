@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Calendar, ExternalLink, Loader2, Tag, User, X } from 'lucide-react'
+import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Tag, User, X } from 'lucide-react'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
 import {
   IssueCommentForm,
@@ -45,11 +45,15 @@ export function IssueDetailDrawer({
   onClose,
   lang,
   highlightIds,
+  siblingKeys,
+  onSelectIssue,
 }: {
   issueKey: string | null
   onClose: () => void
   lang: Lang
   highlightIds?: ReadonlySet<string>
+  siblingKeys?: string[]
+  onSelectIssue?: (key: string) => void
 }) {
   const vi = lang === 'vi'
   const [navStack, setNavStack] = useState<string[]>([])
@@ -57,6 +61,7 @@ export function IssueDetailDrawer({
   const [data, setData] = useState<Detail | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const load = useCallback((key: string) => {
     setLoading(true)
@@ -128,6 +133,23 @@ export function IssueDetailDrawer({
     setNavStack((prev) => [...prev, targetKey])
   }
 
+  const siblingIndex =
+    navStack.length === 0 && siblingKeys && siblingKeys.length > 1 && onSelectIssue
+      ? siblingKeys.indexOf(activeKey)
+      : -1
+  const prevKey = siblingIndex > 0 ? siblingKeys![siblingIndex - 1] : null
+  const nextKey = siblingIndex >= 0 && siblingIndex < siblingKeys!.length - 1 ? siblingKeys![siblingIndex + 1] : null
+
+  const copyKey = () => {
+    try {
+      void navigator.clipboard.writeText(activeKey)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
@@ -151,6 +173,15 @@ export function IssueDetailDrawer({
               </button>
             )}
             <span className="font-mono text-sm font-bold text-primary">{activeKey}</span>
+            <button
+              type="button"
+              onClick={copyKey}
+              title={vi ? 'Sao chép mã issue' : 'Copy issue key'}
+              aria-label={vi ? 'Sao chép mã issue' : 'Copy issue key'}
+              className="inline-flex h-6 w-6 items-center justify-center rounded border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+            </button>
             {data?.baseUrl && (
               <a
                 href={issueUrl(data.baseUrl, activeKey)}
@@ -162,14 +193,53 @@ export function IssueDetailDrawer({
               </a>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={vi ? 'Đóng' : 'Close'}
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {siblingIndex >= 0 && onSelectIssue && (
+              <div className="mr-1 inline-flex items-center gap-0.5 rounded-md border bg-muted/40 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  disabled={!prevKey}
+                  onClick={() => prevKey && onSelectIssue(prevKey)}
+                  title={vi ? 'Ticket trước' : 'Previous ticket'}
+                  aria-label={vi ? 'Ticket trước' : 'Previous ticket'}
+                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="px-1 font-mono text-[10px] text-muted-foreground">
+                  {siblingIndex + 1}/{siblingKeys!.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={!nextKey}
+                  onClick={() => nextKey && onSelectIssue(nextKey)}
+                  title={vi ? 'Ticket tiếp theo' : 'Next ticket'}
+                  aria-label={vi ? 'Ticket tiếp theo' : 'Next ticket'}
+                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => load(activeKey)}
+              disabled={loading}
+              title={vi ? 'Làm mới' : 'Refresh'}
+              aria-label={vi ? 'Làm mới' : 'Refresh'}
+              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label={vi ? 'Đóng' : 'Close'}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
