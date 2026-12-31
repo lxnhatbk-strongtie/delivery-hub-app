@@ -124,7 +124,7 @@ function testEnvDefaultSettings() {
     process.env.JIRA_EMAIL = 'user@demo.com';
     process.env.PINNED_PROJECTS = 'alpha, beta, ALPHA';
     process.env.SMARTSHEET_SHEETS = JSON.stringify([
-      { id: 'app1', name: 'App One', code: 'A1', sheetId: '1009318691661700', writeStatus: { done: 'Closed' } },
+      { id: 'app1', name: 'App One', code: 'A1', sheetId: '1111111111111111', writeStatus: { done: 'Closed' } },
       { sheetId: 'invalid', name: 'Bad' },
     ]);
     process.env.TEAM_MEMBERS = 'alice@demo.com | Lead | HCMC; bob@demo.com; invalid-email';
@@ -134,16 +134,16 @@ function testEnvDefaultSettings() {
     assert.equal(d.jiraEmail, 'user@demo.com');
     assert.deepEqual(d.pinnedProjects, ['ALPHA', 'BETA']);
     assert.equal(envSmartsheetToken(), 'ss-secret');
-    assert.deepEqual(d.sheets, [{ sheetId: '1009318691661700', name: 'App One' }]);
+    assert.deepEqual(d.sheets, [{ sheetId: '1111111111111111', name: 'App One' }]);
     assert.equal(d.sheetApps[0].writeStatus.done, 'Closed');
     assert.deepEqual(d.teamEmails, ['alice@demo.com', 'bob@demo.com']);
     assert.deepEqual(d.teamProfiles, { 'alice@demo.com': { title: 'Lead', location: 'HCMC' } });
 
     // Delimited SMARTSHEET_SHEETS format also works.
-    process.env.SMARTSHEET_SHEETS = '1272982522881924:Sheet A;6844029628376964:Sheet B';
+    process.env.SMARTSHEET_SHEETS = '2222222222222222:Sheet A;3333333333333333:Sheet B';
     assert.deepEqual(envDefaultSettings().sheets, [
-      { sheetId: '1272982522881924', name: 'Sheet A' },
-      { sheetId: '6844029628376964', name: 'Sheet B' },
+      { sheetId: '2222222222222222', name: 'Sheet A' },
+      { sheetId: '3333333333333333', name: 'Sheet B' },
     ]);
   } finally {
     for (const [k, v] of Object.entries(prev)) {

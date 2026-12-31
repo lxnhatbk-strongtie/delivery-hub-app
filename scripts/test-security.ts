@@ -143,7 +143,7 @@ function testCsrfAndDnsRebindingGuard() {
 
 function testUrlAuthorityAndJqlSafety() {
   // Valid JIRA base URLs
-  assert.equal(normalizeBaseUrl('https://strongtie.atlassian.net'), 'https://strongtie.atlassian.net');
+  assert.equal(normalizeBaseUrl('https://demo.atlassian.net'), 'https://demo.atlassian.net');
   assert.equal(normalizeBaseUrl('https://My-Org.atlassian.net/'), 'https://my-org.atlassian.net');
   assert.equal(normalizeBaseUrl('https://team1.jira.com'), 'https://team1.jira.com');
 
@@ -213,12 +213,12 @@ function testUrlAuthorityAndJqlSafety() {
   assert.ok(escaped.includes('\\\\'));
 
   // Safe HTTP URLs (XSS prevention)
-  assert.equal(safeHttpUrl('https://strongtie.atlassian.net/browse/ET-1'), 'https://strongtie.atlassian.net/browse/ET-1');
+  assert.equal(safeHttpUrl('https://demo.atlassian.net/browse/ET-1'), 'https://demo.atlassian.net/browse/ET-1');
   assert.equal(safeHttpUrl('javascript:alert(1)'), null);
   assert.equal(safeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
   assert.equal(safeHttpUrl('vbscript:msgbox(1)'), null);
   assert.equal(issueUrl('javascript:alert(1)', 'ET-1'), '#');
-  assert.equal(issueUrl('https://strongtie.atlassian.net/', 'ET-1'), 'https://strongtie.atlassian.net/browse/ET-1');
+  assert.equal(issueUrl('https://demo.atlassian.net/', 'ET-1'), 'https://demo.atlassian.net/browse/ET-1');
 
   // Smartsheet attachment redirect allowlist (open redirect prevention)
   assert.equal(isAllowedAttachmentRedirectUrl('https://s3.amazonaws.com/smartsheet-prod/file.png'), true);
@@ -238,8 +238,8 @@ async function testJiraFetchAuthorityAndRoleUrlProtection() {
   const secretToken = 'ATATT3x-SUPER-SECRET-JIRA-TOKEN-9999';
   const cfg = {
     ownerKey: 'sec-test',
-    baseUrl: 'https://strongtie.atlassian.net',
-    email: 'user@strongtie.com',
+    baseUrl: 'https://demo.atlassian.net',
+    email: 'user@example.com',
     token: secretToken,
   };
 
@@ -253,10 +253,10 @@ async function testJiraFetchAuthorityAndRoleUrlProtection() {
     if (url.endsWith('/role')) {
       return Promise.resolve(
         Response.json({
-          Admin: 'https://strongtie.atlassian.net/rest/api/3/project/ET/role/10002',
+          Admin: 'https://demo.atlassian.net/rest/api/3/project/ET/role/10002',
           MaliciousAt: '@evil.example/steal-token',
           MaliciousOrigin: 'https://evil.example/rest/api/3/project/ET/role/10003',
-          MaliciousPath: 'https://strongtie.atlassian.net/rest/api/3/myself',
+          MaliciousPath: 'https://demo.atlassian.net/rest/api/3/myself',
         }),
       );
     }
@@ -267,7 +267,7 @@ async function testJiraFetchAuthorityAndRoleUrlProtection() {
       return Promise.resolve(Response.json({ actors: [] }));
     }
     if (url.includes('/user/bulk')) {
-      return Promise.resolve(Response.json({ values: [{ accountId: 'acc-1', displayName: 'Alice', emailAddress: 'alice@strongtie.com', active: true }] }));
+      return Promise.resolve(Response.json({ values: [{ accountId: 'acc-1', displayName: 'Alice', emailAddress: 'alice@example.com', active: true }] }));
     }
     if (url.endsWith('/non-json')) {
       return Promise.resolve(new Response('<html>502 Bad Gateway</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
@@ -283,7 +283,7 @@ async function testJiraFetchAuthorityAndRoleUrlProtection() {
     assert.equal(calledUrls.length, 0, 'No fetch should be executed for invalid paths');
 
     // Reject invalid baseUrl
-    await assert.rejects(() => jiraFetch({ ...cfg, baseUrl: 'http://strongtie.atlassian.net' }, '/rest/api/3/myself'), /không hợp lệ/i);
+    await assert.rejects(() => jiraFetch({ ...cfg, baseUrl: 'http://demo.atlassian.net' }, '/rest/api/3/myself'), /không hợp lệ/i);
     assert.equal(calledUrls.length, 0);
 
     // Valid call enforces redirect: 'error'
@@ -297,7 +297,7 @@ async function testJiraFetchAuthorityAndRoleUrlProtection() {
     calledUrls.length = 0;
     const assignees = await listProjectAssignees({ ...cfg, pinnedProjects: [] }, ['ET']);
     assert.equal(assignees.length, 1);
-    assert.ok(calledUrls.every((u) => u.startsWith('https://strongtie.atlassian.net/')), `Unexpected outbound URL called: ${calledUrls.join(', ')}`);
+    assert.ok(calledUrls.every((u) => u.startsWith('https://demo.atlassian.net/')), `Unexpected outbound URL called: ${calledUrls.join(', ')}`);
     assert.ok(!calledUrls.some((u) => u.includes('evil.example')));
     assert.ok(!calledUrls.some((u) => u.endsWith('/myself')));
   } finally {
@@ -340,8 +340,8 @@ async function testTokenLeakageAndEncryption() {
   // Settings GET response NEVER exposes plaintext Jira or Smartsheet API tokens
   const ssSecret = 'SMARTSHEET-SECRET-TOKEN-9876543210';
   await writeSettings('local', {
-    jiraEmail: 'dev@strongtie.com',
-    baseUrl: 'https://strongtie.atlassian.net',
+    jiraEmail: 'dev@example.com',
+    baseUrl: 'https://demo.atlassian.net',
     pinnedProjects: ['ET'],
     tokenEncrypted: encrypt(token),
     tokenLast4: token.slice(-4),
@@ -364,8 +364,8 @@ async function testTokenLeakageAndEncryption() {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        jiraEmail: 'dev@strongtie.com',
-        baseUrl: 'https://strongtie.atlassian.net',
+        jiraEmail: 'dev@example.com',
+        baseUrl: 'https://demo.atlassian.net',
         apiToken: 'short123',
       }),
     }),
@@ -376,8 +376,8 @@ async function testTokenLeakageAndEncryption() {
 
   // Restore full token and test POST /api/settings/test does NOT forward saved token to a different JIRA host!
   await writeSettings('local', {
-    jiraEmail: 'dev@strongtie.com',
-    baseUrl: 'https://strongtie.atlassian.net',
+    jiraEmail: 'dev@example.com',
+    baseUrl: 'https://demo.atlassian.net',
     pinnedProjects: ['ET'],
     tokenEncrypted: encrypt(token),
     tokenLast4: token.slice(-4),
@@ -404,11 +404,11 @@ async function testTokenLeakageAndEncryption() {
 
   // Exported .env template never includes tokens and strips CRLF injection
   const template = buildEnvTemplate({
-    baseUrl: 'https://strongtie.atlassian.net\nJIRA_API_TOKEN=injected',
+    baseUrl: 'https://demo.atlassian.net\nJIRA_API_TOKEN=injected',
     pinnedProjects: ['ET', 'BAD\nKEY'],
-    sheets: [{ sheetId: '1009318691661700', name: 'App\nSMARTSHEET_TOKEN=injected' }],
-    teamEmails: ['alice@strongtie.com'],
-    teamProfiles: { 'alice@strongtie.com': { title: 'Lead\nEVIL=1', location: 'HCMC' } },
+    sheets: [{ sheetId: '1111111111111111', name: 'App\nSMARTSHEET_TOKEN=injected' }],
+    teamEmails: ['alice@example.com'],
+    teamProfiles: { 'alice@example.com': { title: 'Lead\nEVIL=1', location: 'HCMC' } },
   });
   const lines = template.split('\n');
   assert.ok(lines.includes('JIRA_API_TOKEN='));
@@ -594,8 +594,8 @@ async function testApiInputValidation() {
   // Issue PATCH & comment validation (with configured dummy token so validation runs)
   const tok = crypto.randomBytes(24).toString('hex');
   await writeSettings('local', {
-    jiraEmail: 'dev@strongtie.com',
-    baseUrl: 'https://strongtie.atlassian.net',
+    jiraEmail: 'dev@example.com',
+    baseUrl: 'https://demo.atlassian.net',
     pinnedProjects: [],
     tokenEncrypted: encrypt(tok),
     tokenLast4: tok.slice(-4),
@@ -689,11 +689,11 @@ async function testCloudRunAuthAndSecretManagerReadOnly() {
   assert.equal(authUrl.searchParams.get('state'), 'state123');
 
   // Email allowlist enforcement (exact email, @domain, malformed rules, fail-closed empty list)
-  const allowlist = parseAllowedEmails('Alice@Gmail.com, @strongtie.com, @, @com');
+  const allowlist = parseAllowedEmails('Alice@Gmail.com, @example.com, @, @com');
   assert.equal(isEmailAllowed('alice@gmail.com', allowlist), true);
-  assert.equal(isEmailAllowed('bob@strongtie.com', allowlist), true);
-  assert.equal(isEmailAllowed('bob@evil-strongtie.com', allowlist), false);
-  assert.equal(isEmailAllowed('a@b@strongtie.com', allowlist), false);
+  assert.equal(isEmailAllowed('bob@example.com', allowlist), true);
+  assert.equal(isEmailAllowed('bob@evil-example.com', allowlist), false);
+  assert.equal(isEmailAllowed('a@b@example.com', allowlist), false);
   assert.equal(isEmailAllowed('anyone@com', allowlist), false);
   assert.equal(isEmailAllowed('hacker@evil.com', allowlist), false);
   assert.equal(isEmailAllowed('alice@gmail.com', []), false);
@@ -778,8 +778,8 @@ async function testCloudRunAuthAndSecretManagerReadOnly() {
     process.env.GOOGLE_CLIENT_SECRET = 'google-client-secret-xyz';
     process.env.AUTH_SECRET = secret;
     process.env.ALLOWED_EMAILS = 'alice@gmail.com';
-    process.env.JIRA_BASE_URL = 'https://strongtie.atlassian.net';
-    process.env.JIRA_EMAIL = 'alice@strongtie.com';
+    process.env.JIRA_BASE_URL = 'https://demo.atlassian.net';
+    process.env.JIRA_EMAIL = 'alice@example.com';
 
     // resolvePublicOrigin ignores X-Forwarded-Host and X-Forwarded-Proto: http downgrade
     const resolvedOrigin = resolvePublicOrigin(
@@ -962,8 +962,8 @@ async function testCloudRunAuthAndSecretManagerReadOnly() {
       smartsheetTokenLast4: '8888',
     });
     const stored = await readSettings('cloud-test@gmail.com');
-    assert.equal(stored?.baseUrl, 'https://strongtie.atlassian.net');
-    assert.equal(stored?.jiraEmail, 'alice@strongtie.com');
+    assert.equal(stored?.baseUrl, 'https://demo.atlassian.net');
+    assert.equal(stored?.jiraEmail, 'alice@example.com');
     assert.equal(stored?.tokenEncrypted, null);
     assert.equal(stored?.tokenLast4, null);
     assert.equal(stored?.smartsheetTokenEncrypted, null);
