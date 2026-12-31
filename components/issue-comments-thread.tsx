@@ -429,11 +429,9 @@ export function IssueCommentsList({
 }
 
 const QUICK_REPLIES: { label: { vi: string; en: string }; text: string }[] = [
-  { label: { vi: 'Đang kiểm tra', en: 'Checking' }, text: "Thanks, I'll check and update shortly." },
-  { label: { vi: 'Sẵn sàng UAT', en: 'Ready for UAT' }, text: 'Verified on Staging, ready for UAT.' },
-  { label: { vi: 'LGTM', en: 'LGTM' }, text: 'Looks good to me, thanks!' },
-  { label: { vi: 'Cần thêm thông tin', en: 'Need repro' }, text: 'Could you share the reproduction steps or screenshots/logs?' },
-  { label: { vi: 'Đã xong', en: 'Resolved' }, text: 'Updated and resolved. Please help verify.' },
+  { label: { vi: 'Launch', en: 'Launch' }, text: 'Thank you for the implementation and testing. Ready for launch.' },
+  { label: { vi: 'Closing', en: 'Closing' }, text: 'Looks good to me. Closing this ticket.' },
+  { label: { vi: 'Question', en: 'Question' }, text: "Thank you for your review and question. I'll look into this and get back to you shortly." },
 ]
 
 export function IssueCommentForm({
