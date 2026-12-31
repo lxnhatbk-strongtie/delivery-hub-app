@@ -32,6 +32,12 @@ import {
   type IssueCommentItem,
   type ReactionMap,
 } from '@/components/issue-comments-thread'
+import {
+  AssigneeQuickSelect,
+  FixVersionQuickSelect,
+  StatusQuickSelect,
+  useIssueEditMeta,
+} from '@/components/issue-quick-actions'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { useLanguage } from '@/components/language-provider'
 import { useMentionSeen } from '@/components/use-mention-seen'
@@ -62,6 +68,7 @@ type IssueDetail = {
   statusCategory: string
   priority: string
   assignee: string
+  assigneeAccountId?: string | null
   reporter: string
   issueType: string
   dueDate: string | null
@@ -320,6 +327,13 @@ export function MyWorkClient() {
   const currentError = view === 'mentions' ? error : focusError
   const currentRawCount = view === 'mentions' ? mentions.length : focusIssues.length
   const currentFilteredCount = view === 'mentions' ? filteredGroups.length : filteredFocus.length
+
+  const { meta: editMeta, loading: metaLoading } = useIssueEditMeta(activeKey)
+
+  const handleIssueUpdated = useCallback(() => {
+    if (activeKey) void loadDetail(activeKey)
+    void loadAll()
+  }, [activeKey, loadDetail, loadAll])
 
   useGlobalRefresh(() => {
     void loadAll()
@@ -702,17 +716,26 @@ export function MyWorkClient() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-sm font-bold text-primary">{detail.key}</span>
-                          <span className={cn('rounded border px-2 py-0.5 text-[11px] font-medium', statusColor(detail.status, detail.statusCategory))}>
-                            {detail.status}
-                          </span>
+                          <StatusQuickSelect
+                            issueKey={detail.key}
+                            status={detail.status}
+                            statusCategory={detail.statusCategory}
+                            transitions={editMeta?.transitions ?? []}
+                            metaLoading={metaLoading}
+                            lang={lang}
+                            onUpdated={handleIssueUpdated}
+                          />
                           {detail.priority && (
                             <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium">{detail.priority}</span>
                           )}
-                          {detail.fixVersions.map((v) => (
-                            <span key={v} className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                              <Tag className="h-3 w-3" />{v}
-                            </span>
-                          ))}
+                          <FixVersionQuickSelect
+                            issueKey={detail.key}
+                            fixVersions={detail.fixVersions}
+                            versions={editMeta?.versions ?? []}
+                            metaLoading={metaLoading}
+                            lang={lang}
+                            onUpdated={handleIssueUpdated}
+                          />
                         </div>
                         <h2 className="mt-1.5 font-display text-base font-semibold leading-snug">{detail.summary}</h2>
                       </div>
@@ -741,11 +764,16 @@ export function MyWorkClient() {
                         <span className="inline-flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-muted-foreground" />
                           <span className="text-muted-foreground">{vi ? 'Người làm:' : 'Assignee:'}</span>
-                          <span className="font-medium">
-                            {!detail.assignee || detail.assignee === 'Chưa giao' || detail.assignee === 'Unassigned'
-                              ? vi ? 'Chưa giao' : 'Unassigned'
-                              : detail.assignee}
-                          </span>
+                          <AssigneeQuickSelect
+                            issueKey={detail.key}
+                            assignee={detail.assignee}
+                            assigneeAccountId={detail.assigneeAccountId}
+                            currentUserAccountId={detail.currentUserAccountId}
+                            users={editMeta?.users ?? []}
+                            metaLoading={metaLoading}
+                            lang={lang}
+                            onUpdated={handleIssueUpdated}
+                          />
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-muted-foreground" />

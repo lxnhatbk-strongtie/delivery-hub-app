@@ -428,6 +428,14 @@ export function IssueCommentsList({
   )
 }
 
+const QUICK_REPLIES: { label: { vi: string; en: string }; text: string }[] = [
+  { label: { vi: 'Đang kiểm tra', en: 'Checking' }, text: "Thanks, I'll check and update shortly." },
+  { label: { vi: 'Sẵn sàng UAT', en: 'Ready for UAT' }, text: 'Verified on Staging, ready for UAT.' },
+  { label: { vi: 'LGTM', en: 'LGTM' }, text: 'Looks good to me, thanks!' },
+  { label: { vi: 'Cần thêm thông tin', en: 'Need repro' }, text: 'Could you share the reproduction steps or screenshots/logs?' },
+  { label: { vi: 'Đã xong', en: 'Resolved' }, text: 'Updated and resolved. Please help verify.' },
+]
+
 export function IssueCommentForm({
   issueKey,
   lang,
@@ -457,6 +465,16 @@ export function IssueCommentForm({
 }) {
   const vi = lang === 'vi'
   const label = submitLabel ?? (vi ? 'Gửi bình luận' : 'Send comment')
+  const applyTemplate = (text: string) => {
+    const trimmed = comment.trim()
+    if (!trimmed) {
+      onCommentChange(text)
+    } else if (/^@[^\n]+$/.test(trimmed) && replyTo && trimmed.startsWith(`@${replyTo.author}`)) {
+      onCommentChange(`${trimmed} ${text}`)
+    } else {
+      onCommentChange(`${comment.trimEnd()} ${text}`)
+    }
+  }
   return (
     <form onSubmit={onSubmit} className="border-t bg-muted/20 px-4 py-3">
       {replyTo && (
@@ -477,6 +495,20 @@ export function IssueCommentForm({
           </button>
         </div>
       )}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {QUICK_REPLIES.map((tpl) => (
+          <button
+            key={tpl.label.en}
+            type="button"
+            disabled={sending}
+            onClick={() => applyTemplate(tpl.text)}
+            title={tpl.text}
+            className="rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
+          >
+            {tpl.label[lang]}
+          </button>
+        ))}
+      </div>
       <div className="flex items-center gap-2">
         <MentionCommentInput
           value={comment}

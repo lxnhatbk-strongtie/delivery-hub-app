@@ -10,8 +10,15 @@ import {
   type IssueCommentItem,
   type ReactionMap,
 } from '@/components/issue-comments-thread'
+import {
+  AssigneeQuickSelect,
+  FixVersionQuickSelect,
+  StatusQuickSelect,
+  useIssueEditMeta,
+} from '@/components/issue-quick-actions'
 import type { Lang } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
+import { triggerGlobalRefresh } from '@/lib/global-refresh'
 import { issueUrl, statusColor } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
@@ -25,6 +32,7 @@ type Detail = {
   statusCategory: string
   priority: string
   assignee: string
+  assigneeAccountId?: string | null
   reporter: string
   issueType: string
   dueDate: string | null
@@ -82,6 +90,13 @@ export function IssueDetailDrawer({
         : cur,
     )
   }, [])
+
+  const { meta: editMeta, loading: metaLoading } = useIssueEditMeta(activeKey)
+
+  const handleFieldUpdated = useCallback(() => {
+    if (activeKey) load(activeKey)
+    triggerGlobalRefresh()
+  }, [activeKey, load])
 
   const commentsState = useIssueComments({
     issueKey: activeKey,
@@ -255,28 +270,42 @@ export function IssueDetailDrawer({
               <div>
                 <h2 className="font-display text-lg font-semibold leading-snug">{data.summary}</h2>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                  <span className={cn('rounded border px-2 py-0.5 font-medium', statusColor(data.status, data.statusCategory))}>
-                    {data.status}
-                  </span>
+                  <StatusQuickSelect
+                    issueKey={data.key}
+                    status={data.status}
+                    statusCategory={data.statusCategory}
+                    transitions={editMeta?.transitions ?? []}
+                    metaLoading={metaLoading}
+                    lang={lang}
+                    onUpdated={handleFieldUpdated}
+                  />
                   {data.issueType && <span className="rounded bg-muted px-2 py-0.5 text-muted-foreground">{data.issueType}</span>}
                   {data.priority && <span className="rounded bg-muted px-2 py-0.5 font-medium">{data.priority}</span>}
-                  {data.fixVersions.map((v) => (
-                    <span key={v} className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 font-medium text-primary">
-                      <Tag className="h-3 w-3" />{v}
-                    </span>
-                  ))}
+                  <FixVersionQuickSelect
+                    issueKey={data.key}
+                    fixVersions={data.fixVersions}
+                    versions={editMeta?.versions ?? []}
+                    metaLoading={metaLoading}
+                    lang={lang}
+                    onUpdated={handleFieldUpdated}
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 rounded-md border bg-muted/30 p-3 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="text-muted-foreground">{vi ? 'Người làm:' : 'Assignee:'}</span>
-                  <span className="truncate font-medium">
-                    {!data.assignee || data.assignee === 'Chưa giao' || data.assignee === 'Unassigned'
-                      ? vi ? 'Chưa giao' : 'Unassigned'
-                      : data.assignee}
-                  </span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 text-muted-foreground">{vi ? 'Người làm:' : 'Assignee:'}</span>
+                  <AssigneeQuickSelect
+                    issueKey={data.key}
+                    assignee={data.assignee}
+                    assigneeAccountId={data.assigneeAccountId}
+                    currentUserAccountId={data.currentUserAccountId}
+                    users={editMeta?.users ?? []}
+                    metaLoading={metaLoading}
+                    lang={lang}
+                    onUpdated={handleFieldUpdated}
+                  />
                 </div>
                 <div className="flex items-center gap-1.5">
                   <User className="h-3.5 w-3.5 text-muted-foreground" />

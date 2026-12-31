@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { readSettings, writeSettings, removeSettingsToken, envToken, envSmartsheetToken, envDefaultSettings, isLocalMode, ExtraSheet } from '@/lib/settings-store';
 import { clearCacheFor, encrypt, errorResponse, getOwnerKey, isValidProjectKey, normalizeBaseUrl } from '@/lib/jira';
+import { patchFirestorePrefs, readFirestorePrefs } from '@/lib/firestore-prefs';
 import { clearSmartsheetCacheFor } from '@/lib/smartsheet';
 import { EMAIL_RE, FORBIDDEN_KEYS, SHEET_ID_RE } from '@/lib/validation';
 
@@ -21,6 +22,13 @@ export async function GET() {
     const hasEnvToken = !!jiraEnvToken;
     const hasEnvSsToken = !!ssEnvToken;
     const cloudMode = !isLocalMode();
+    let pinnedProjects = row?.pinnedProjects ?? envDefaults.pinnedProjects;
+    if (cloudMode && !row?.pinnedProjects) {
+      const synced = await readFirestorePrefs(ownerKey).catch(() => ({ enabled: false, prefs: null }));
+      if (synced.enabled && Array.isArray(synced.prefs?.pinnedProjects)) {
+        pinnedProjects = synced.prefs.pinnedProjects;
+      }
+    }
     return NextResponse.json({
       configured: (cloudMode ? false : !!row?.tokenEncrypted) || hasEnvToken,
       source: !cloudMode && row?.tokenEncrypted ? 'memory' : hasEnvToken ? 'env' : 'none',
@@ -29,7 +37,7 @@ export async function GET() {
       jiraEmail: cloudMode ? envDefaults.jiraEmail : (row?.jiraEmail || envDefaults.jiraEmail),
       baseUrl: cloudMode ? envDefaults.baseUrl : (row?.baseUrl || envDefaults.baseUrl),
       tokenLast4: (!cloudMode ? row?.tokenLast4 : null) ?? safeLast4(jiraEnvToken),
-      pinnedProjects: row?.pinnedProjects ?? envDefaults.pinnedProjects,
+      pinnedProjects,
       smartsheetSource: !cloudMode && row?.smartsheetTokenEncrypted ? 'saved' : hasEnvSsToken ? 'env' : 'none',
       smartsheetLast4: (!cloudMode ? row?.smartsheetTokenLast4 : null) ?? safeLast4(ssEnvToken),
       sheets: row?.sheets ?? envDefaults.sheets,
@@ -166,6 +174,9 @@ export async function PUT(req: Request) {
       ...(token ? { tokenEncrypted: encrypt(token), tokenLast4: safeLast4(token) } : {}),
     };
     await writeSettings(ownerKey, data);
+    if (!isLocalMode() && body.pinnedProjects !== undefined) {
+      await patchFirestorePrefs(ownerKey, { pinnedProjects: pinned }).catch(() => {});
+    }
     clearCacheFor(ownerKey);
     clearSmartsheetCacheFor(ownerKey);
     return NextResponse.json({ ok: true });

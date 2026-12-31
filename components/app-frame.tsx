@@ -31,7 +31,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useLanguage } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
 import { initialsOf } from '@/lib/format'
-import { triggerGlobalRefresh } from '@/lib/global-refresh'
+import { triggerGlobalRefresh, useGlobalRefresh } from '@/lib/global-refresh'
+import { pullSyncedPreferences } from '@/lib/prefs-sync'
 import { cn } from '@/lib/utils'
 
 const SIDEBAR_KEY = 'delivery-hub-sidebar-collapsed'
@@ -44,8 +45,21 @@ const NAV = [
   { href: '/settings', label: { vi: 'Cài đặt', en: 'Settings' }, icon: Settings },
 ]
 
+const MOBILE_NAV = [
+  { href: '/', label: { vi: 'Tổng quan', en: 'Home' }, icon: LayoutDashboard },
+  { href: '/my-work', label: { vi: 'Hộp thư', en: 'Inbox' }, icon: AtSign },
+  { href: '/feedback', label: { vi: 'Phản hồi', en: 'Feedback' }, icon: MessageSquareText },
+  { href: '/report', label: { vi: 'Báo cáo', en: 'Report' }, icon: FileText },
+  { href: '/team', label: { vi: 'Đội ngũ', en: 'Team' }, icon: Users },
+]
+
 function isActive(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/' || pathname.startsWith('/project') || pathname.startsWith('/my-work')
+  return pathname.startsWith(href)
+}
+
+function isMobileTabActive(pathname: string, href: string): boolean {
+  if (href === '/') return pathname === '/' || pathname.startsWith('/project')
   return pathname.startsWith(href)
 }
 
@@ -241,6 +255,20 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => setRefreshing(false), 700)
   }
 
+  useEffect(() => {
+    if (pathname === '/login') return
+    void pullSyncedPreferences(true)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void pullSyncedPreferences(false)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [pathname])
+
+  useGlobalRefresh(() => {
+    void pullSyncedPreferences(true)
+  })
+
   const projectMatch = /^\/project\/([^/]+)/.exec(pathname)
   const projectKey = projectMatch ? decodeURIComponent(projectMatch[1]) : null
   const isMentionsInbox = pathname.startsWith('/my-work')
@@ -350,8 +378,32 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     </div>
   )
 
+  const bottomNav = (
+    <div className="mx-auto grid h-12 max-w-lg grid-cols-5">
+      {MOBILE_NAV.map((item) => {
+        const Icon = item.icon
+        const active = isMobileTabActive(pathname, item.href)
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors',
+              active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {active && <span className="absolute top-0 h-[2px] w-6 rounded-b-full bg-primary" />}
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="max-w-full truncate px-1 leading-none">{item.label[lang]}</span>
+          </Link>
+        )
+      })}
+    </div>
+  )
+
   return (
-    <AppShell sidebar={sidebar} header={header} collapsed={collapsed}>
+    <AppShell sidebar={sidebar} header={header} bottomNav={bottomNav} collapsed={collapsed}>
       {children}
     </AppShell>
   )

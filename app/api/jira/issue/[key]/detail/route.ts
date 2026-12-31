@@ -135,6 +135,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
       statusCategory: String(f.status?.statusCategory?.key ?? ''),
       priority: String(f.priority?.name ?? ''),
       assignee: String(f.assignee?.displayName ?? ''),
+      assigneeAccountId: f.assignee?.accountId ? String(f.assignee.accountId) : null,
       reporter: String(f.reporter?.displayName ?? ''),
       issueType: String(f.issuetype?.name ?? ''),
       dueDate: f.duedate ?? null,

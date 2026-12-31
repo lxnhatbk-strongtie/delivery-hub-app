@@ -9,6 +9,7 @@ import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
 import { type FeedbackStatus } from '@/lib/feedback-apps'
 import { useGlobalRefresh } from '@/lib/global-refresh'
+import { SMARTSHEET_SEEN_EVENT, syncPrefsPatch } from '@/lib/prefs-sync'
 import { safeHttpUrl } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { daysBetween, todayVN } from '@/lib/week'
@@ -79,7 +80,12 @@ export function SmartsheetNotifications() {
     }
     queueMicrotask(syncSeen)
     window.addEventListener('storage', onStorage)
-    return () => { alive = false; window.removeEventListener('storage', onStorage) }
+    window.addEventListener(SMARTSHEET_SEEN_EVENT, syncSeen)
+    return () => {
+      alive = false
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener(SMARTSHEET_SEEN_EVENT, syncSeen)
+    }
   }, [])
 
   const load = useCallback(async () => {
@@ -131,8 +137,10 @@ export function SmartsheetNotifications() {
     try {
       const nextSeen = readSeen()
       targets.forEach((item) => nextSeen.add(seenId(item)))
-      window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
+      const list = Array.from(nextSeen)
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(list))
       setSeen(nextSeen)
+      syncPrefsPatch({ seenSmartsheet: list })
     } catch {
       setStorageError(true)
       setSeenReady(false)
@@ -147,8 +155,10 @@ export function SmartsheetNotifications() {
       const id = seenId(item)
       if (nextSeen.has(id)) nextSeen.delete(id)
       else nextSeen.add(id)
-      window.localStorage.setItem(SEEN_KEY, JSON.stringify(Array.from(nextSeen)))
+      const list = Array.from(nextSeen)
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(list))
       setSeen(nextSeen)
+      syncPrefsPatch({ seenSmartsheet: list })
     } catch {
       setStorageError(true)
       setSeenReady(false)

@@ -11,6 +11,7 @@ import {
   type Mention,
   type MentionGroup,
 } from '@/lib/mention-notifications'
+import { syncPrefsPatch } from '@/lib/prefs-sync'
 
 export function useMentionSeen(options?: { strict?: boolean; onError?: () => void }) {
   const strict = options?.strict ?? false
@@ -57,6 +58,7 @@ export function useMentionSeen(options?: { strict?: boolean; onError?: () => voi
         items.forEach((m) => next.add(mentionSeenId(m)))
         writeMentionSeen(next, strict)
         setSeen(next)
+        syncPrefsPatch({ seenMentions: Array.from(next) })
       } catch {
         setStorageError(true)
         setReady(false)
@@ -77,6 +79,7 @@ export function useMentionSeen(options?: { strict?: boolean; onError?: () => voi
         }
         writeMentionSeen(next, strict)
         setSeen(next)
+        syncPrefsPatch({ seenMentions: Array.from(next) })
       } catch {
         setStorageError(true)
         setReady(false)

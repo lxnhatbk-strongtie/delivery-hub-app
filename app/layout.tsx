@@ -20,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     description: 'Project status overview, release tracking, customer feedback, and weekly reports from JIRA.',
     manifest: '/manifest.webmanifest',
     icons: { icon: '/favicon.svg', shortcut: '/favicon.svg', apple: '/icon-192.png' },
-    appleWebApp: { capable: true, title: 'Delivery Hub' },
+    appleWebApp: { capable: true, title: 'Delivery Hub', statusBarStyle: 'default' },
     openGraph: {
       title: 'Delivery Hub',
       description: 'Project progress overview & weekly reports from JIRA',
@@ -29,7 +29,12 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
-export const viewport = { themeColor: '#1A73E8' }
+export const viewport = {
+  themeColor: '#1A73E8',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover' as const,
+}
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { useGlobalRefresh } from '@/lib/global-refresh'
+import { HIDDEN_SHEETS_EVENT, syncPrefsPatch } from '@/lib/prefs-sync'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -102,6 +103,14 @@ export function FeedbackClient() {
     setHiddenSheetIds(initialHidden)
     setDraftHidden(initialHidden)
     queueMicrotask(() => load(false, initialHidden))
+    const onSynced = () => {
+      const next = readHiddenSheetIds()
+      setHiddenSheetIds(next)
+      setDraftHidden(next)
+      load(false, next)
+    }
+    window.addEventListener(HIDDEN_SHEETS_EVENT, onSynced)
+    return () => window.removeEventListener(HIDDEN_SHEETS_EVENT, onSynced)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -128,6 +137,7 @@ export function FeedbackClient() {
     const cleaned = draftHidden.filter((id) => configuredIdSet.has(id))
     setHiddenSheetIds(cleaned)
     writeHiddenSheetIds(cleaned)
+    syncPrefsPatch({ hiddenSheets: cleaned })
     setSheetMenuOpen(false)
     if (appId !== 'all') {
       const selected = allApps.find((a) => a.id === appId)
@@ -386,6 +396,7 @@ export function FeedbackClient() {
                     setHiddenSheetIds([])
                     setDraftHidden([])
                     writeHiddenSheetIds([])
+                    syncPrefsPatch({ hiddenSheets: [] })
                     load(false, [])
                   }}
                 >
