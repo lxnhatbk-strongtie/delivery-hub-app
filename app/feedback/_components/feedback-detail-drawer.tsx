@@ -347,14 +347,15 @@ export function FeedbackDetailDrawer({
       onClick={onClose}
     >
       <aside
-        className="flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
+        className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={item.id}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5">
+        <div className="shrink-0 border-b bg-card/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm dark:bg-popover/95">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3.5">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate font-mono text-sm font-bold text-primary">{item.id}</span>
             <button
@@ -434,16 +435,17 @@ export function FeedbackDetailDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:h-7 sm:w-7"
               aria-label={vi ? 'Đóng' : 'Close'}
             >
               <X className="h-4 w-4" />
             </button>
           </div>
+          </div>
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-3.5 py-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] text-sm sm:space-y-5 sm:px-5 sm:py-4">
           {/* Status + tags bar */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5">

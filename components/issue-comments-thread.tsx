@@ -475,7 +475,7 @@ export function IssueCommentForm({
     }
   }
   return (
-    <form onSubmit={onSubmit} className="border-t bg-muted/20 px-4 py-3">
+    <form onSubmit={onSubmit} className="shrink-0 border-t bg-muted/20 px-3.5 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3">
       {replyTo && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-md border-l-2 border-primary bg-primary/5 px-2.5 py-1.5 text-[11px]">
           <div className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -494,7 +494,7 @@ export function IssueCommentForm({
           </button>
         </div>
       )}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+      <div className="mb-2 flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
         {QUICK_REPLIES.map((tpl) => (
           <button
             key={tpl.label.en}
@@ -502,7 +502,7 @@ export function IssueCommentForm({
             disabled={sending}
             onClick={() => applyTemplate(tpl.text)}
             title={tpl.text}
-            className="rounded-full border border-border/80 bg-background/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
+            className="shrink-0 rounded-full border border-border/80 bg-background/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground disabled:opacity-50"
           >
             {tpl.label[lang]}
           </button>
@@ -527,10 +527,10 @@ export function IssueCommentForm({
                   ? 'Viết comment vào JIRA (gõ @ để nhắc tên)...'
                   : 'Write a comment to JIRA (type @ to mention)...')
           }
-          className="h-9 flex-1 rounded-md border bg-background px-3 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+          className="h-10 flex-1 rounded-md border bg-background px-3 text-base focus:outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:text-xs"
         />
-        <Button type="submit" size="sm" disabled={sending || !comment.trim()} title={label} aria-label={label}>
-          {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+        <Button type="submit" size="sm" disabled={sending || !comment.trim()} title={label} aria-label={label} className="h-10 w-10 shrink-0 px-0 sm:h-9 sm:w-auto sm:px-3">
+          {sending ? <Loader2 className="h-4 w-4 animate-spin sm:h-3.5 sm:w-3.5" /> : <Send className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
         </Button>
       </div>
     </form>

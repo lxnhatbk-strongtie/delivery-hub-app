@@ -346,7 +346,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                 {vi ? 'Tổng quan' : 'Dashboard'}
               </Link>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" />
-              <span className="truncate font-medium text-foreground">{vi ? '@Mentions & Đang tập trung' : '@Mentions & In Focus'}</span>
+              <span className="truncate font-medium text-foreground">@Mentions &amp; Recent Tickets</span>
             </>
           ) : (
             <span className="truncate font-medium text-foreground">

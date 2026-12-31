@@ -143,7 +143,7 @@ export function UnreadMentionsStrip({
             )}
           >
             <Crosshair className={cn('h-3.5 w-3.5', tab === 'focus' ? 'text-primary' : 'opacity-75')} />
-            <span>{vi ? 'Đang tập trung' : 'In Focus'}</span>
+            <span>Recent Tickets</span>
             {activeFocusCount > 0 && (
               <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-foreground">
                 {activeFocusCount}
@@ -169,7 +169,7 @@ export function UnreadMentionsStrip({
           >
             {tab === 'mentions'
               ? (vi ? 'Mở hộp thư' : 'Open Inbox')
-              : (vi ? 'Mở In Focus' : 'Open In Focus')}
+              : (vi ? 'Mở Recent Tickets' : 'Open Recent Tickets')}
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
@@ -261,7 +261,7 @@ export function UnreadMentionsStrip({
       ) : focusLoading ? (
         <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          {vi ? 'Đang tải các ticket gần đây...' : 'Loading In Focus tickets...'}
+          {vi ? 'Đang tải các ticket gần đây...' : 'Loading Recent Tickets...'}
         </div>
       ) : topFocus.length === 0 ? (
         <p className="py-3 text-xs text-muted-foreground">

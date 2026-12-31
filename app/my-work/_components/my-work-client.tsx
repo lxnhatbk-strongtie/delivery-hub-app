@@ -357,7 +357,7 @@ export function MyWorkClient() {
     <div className="mx-auto flex w-full max-w-[1920px] flex-col gap-4">
       <PageHeader
         className="pb-1"
-        title={view === 'mentions' ? (vi ? 'Hộp thư @Mentions' : '@Mentions Inbox') : (vi ? 'Đang tập trung' : 'In Focus')}
+        title={view === 'mentions' ? (vi ? 'Hộp thư @Mentions' : '@Mentions Inbox') : 'Recent Tickets'}
         description={
           view === 'mentions'
             ? (vi
@@ -424,7 +424,7 @@ export function MyWorkClient() {
             )}
           >
             <Crosshair className="h-3.5 w-3.5" />
-            <span>{vi ? 'Đang tập trung' : 'In Focus'}</span>
+            <span>Recent Tickets</span>
             {focusActiveCount > 0 && (
               <span
                 className={cn(
@@ -444,7 +444,7 @@ export function MyWorkClient() {
           label={
             view === 'mentions'
               ? (vi ? 'Đang tải @mentions từ JIRA...' : 'Loading @mentions from JIRA...')
-              : (vi ? 'Đang tải danh sách In Focus từ JIRA...' : 'Loading In Focus tickets from JIRA...')
+              : (vi ? 'Đang tải danh sách Recent Tickets từ JIRA...' : 'Loading Recent Tickets from JIRA...')
           }
         />
       ) : currentError && currentRawCount === 0 ? (
@@ -552,7 +552,7 @@ export function MyWorkClient() {
                 <>
                   <Crosshair className="h-8 w-8 text-muted-foreground" />
                   <p className="text-sm text-muted-foreground">
-                    {vi ? 'Không tìm thấy ticket nào phù hợp.' : 'No matching In Focus tickets found.'}
+                    {vi ? 'Không tìm thấy ticket nào phù hợp.' : 'No matching Recent Tickets found.'}
                   </p>
                 </>
               )}

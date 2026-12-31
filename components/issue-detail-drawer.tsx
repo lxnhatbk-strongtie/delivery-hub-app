@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, RefreshCw, Tag, User, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, MessageSquare, RefreshCw, User, X } from 'lucide-react'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
 import {
   IssueCommentForm,
@@ -70,6 +70,7 @@ export function IssueDetailDrawer({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const commentsSectionRef = useRef<HTMLDivElement>(null)
 
   const load = useCallback((key: string) => {
     setLoading(true)
@@ -168,96 +169,100 @@ export function IssueDetailDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
-        className="flex h-full w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
+        className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={activeKey}
       >
-        <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2">
-            {navStack.length > 0 && (
+        <div className="shrink-0 border-b bg-card/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm dark:bg-popover/95">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              {navStack.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setNavStack((prev) => prev.slice(0, -1))}
+                  className="inline-flex h-7 items-center gap-1 rounded border px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={vi ? 'Quay lại issue trước' : 'Back to previous issue'}
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  <span className="max-w-[76px] truncate sm:max-w-none">
+                    {navStack.length === 1 ? issueKey : navStack[navStack.length - 2]}
+                  </span>
+                </button>
+              )}
+              <span className="truncate font-mono text-sm font-bold text-primary">{activeKey}</span>
               <button
                 type="button"
-                onClick={() => setNavStack((prev) => prev.slice(0, -1))}
-                className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label={vi ? 'Quay lại issue trước' : 'Back to previous issue'}
+                onClick={copyKey}
+                title={vi ? 'Sao chép mã issue' : 'Copy issue key'}
+                aria-label={vi ? 'Sao chép mã issue' : 'Copy issue key'}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-6 sm:w-6"
               >
-                <ArrowLeft className="h-3 w-3" />
-                {navStack.length === 1 ? issueKey : navStack[navStack.length - 2]}
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-500 sm:h-3 sm:w-3" /> : <Copy className="h-3.5 w-3.5 sm:h-3 sm:w-3" />}
               </button>
-            )}
-            <span className="font-mono text-sm font-bold text-primary">{activeKey}</span>
-            <button
-              type="button"
-              onClick={copyKey}
-              title={vi ? 'Sao chép mã issue' : 'Copy issue key'}
-              aria-label={vi ? 'Sao chép mã issue' : 'Copy issue key'}
-              className="inline-flex h-6 w-6 items-center justify-center rounded border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-            </button>
-            {data?.baseUrl && (
-              <a
-                href={issueUrl(data.baseUrl, activeKey)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs text-muted-foreground hover:border-primary hover:text-primary"
+              {data?.baseUrl && (
+                <a
+                  href={issueUrl(data.baseUrl, activeKey)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded border px-2 text-xs text-muted-foreground hover:border-primary hover:text-primary sm:h-6"
+                >
+                  JIRA <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+              {siblingIndex >= 0 && onSelectIssue && (
+                <div className="mr-0.5 inline-flex items-center gap-0.5 rounded-md border bg-muted/40 p-0.5 text-[11px] sm:mr-1">
+                  <button
+                    type="button"
+                    disabled={!prevKey}
+                    onClick={() => prevKey && onSelectIssue(prevKey)}
+                    title={vi ? 'Ticket trước' : 'Previous ticket'}
+                    aria-label={vi ? 'Ticket trước' : 'Previous ticket'}
+                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="px-1 font-mono text-[10px] text-muted-foreground">
+                    {siblingIndex + 1}/{siblingKeys!.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!nextKey}
+                    onClick={() => nextKey && onSelectIssue(nextKey)}
+                    title={vi ? 'Ticket tiếp theo' : 'Next ticket'}
+                    aria-label={vi ? 'Ticket tiếp theo' : 'Next ticket'}
+                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => load(activeKey)}
+                disabled={loading}
+                title={vi ? 'Làm mới' : 'Refresh'}
+                aria-label={vi ? 'Làm mới' : 'Refresh'}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 sm:h-7 sm:w-7"
               >
-                JIRA <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {siblingIndex >= 0 && onSelectIssue && (
-              <div className="mr-1 inline-flex items-center gap-0.5 rounded-md border bg-muted/40 p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  disabled={!prevKey}
-                  onClick={() => prevKey && onSelectIssue(prevKey)}
-                  title={vi ? 'Ticket trước' : 'Previous ticket'}
-                  aria-label={vi ? 'Ticket trước' : 'Previous ticket'}
-                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="px-1 font-mono text-[10px] text-muted-foreground">
-                  {siblingIndex + 1}/{siblingKeys!.length}
-                </span>
-                <button
-                  type="button"
-                  disabled={!nextKey}
-                  onClick={() => nextKey && onSelectIssue(nextKey)}
-                  title={vi ? 'Ticket tiếp theo' : 'Next ticket'}
-                  aria-label={vi ? 'Ticket tiếp theo' : 'Next ticket'}
-                  className="rounded p-1 text-muted-foreground transition-colors hover:bg-card hover:text-foreground disabled:opacity-35"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => load(activeKey)}
-              disabled={loading}
-              title={vi ? 'Làm mới' : 'Refresh'}
-              aria-label={vi ? 'Làm mới' : 'Refresh'}
-              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-              aria-label={vi ? 'Đóng' : 'Close'}
-            >
-              <X className="h-4 w-4" />
-            </button>
+                <RefreshCw className={cn('h-4 w-4 sm:h-3.5 sm:w-3.5', loading && 'animate-spin')} />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground sm:h-7 sm:w-7"
+                aria-label={vi ? 'Đóng' : 'Close'}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
+        <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-3.5 py-3.5 text-sm sm:space-y-5 sm:px-5 sm:py-4">
           {loading && !data ? (
             <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -268,8 +273,8 @@ export function IssueDetailDrawer({
           ) : data ? (
             <>
               <div>
-                <h2 className="font-display text-lg font-semibold leading-snug">{data.summary}</h2>
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <h2 className="font-display text-base font-semibold leading-snug sm:text-lg">{data.summary}</h2>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs sm:gap-2">
                   <StatusQuickSelect
                     issueKey={data.key}
                     status={data.status}
@@ -289,10 +294,20 @@ export function IssueDetailDrawer({
                     lang={lang}
                     onUpdated={handleFieldUpdated}
                   />
+                  {data.comments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => commentsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="inline-flex items-center gap-1 rounded border border-border/80 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                    >
+                      <MessageSquare className="h-3 w-3" />
+                      {data.comments.length}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 rounded-md border bg-muted/30 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-2 rounded-md border bg-muted/30 p-3 text-xs sm:grid-cols-2 sm:gap-2.5">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <span className="shrink-0 text-muted-foreground">{vi ? 'Người làm:' : 'Assignee:'}</span>
@@ -307,26 +322,26 @@ export function IssueDetailDrawer({
                     onUpdated={handleFieldUpdated}
                   />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="text-muted-foreground">{vi ? 'Người tạo:' : 'Reporter:'}</span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 text-muted-foreground">{vi ? 'Người tạo:' : 'Reporter:'}</span>
                   <span className="truncate font-medium">{data.reporter || '—'}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="text-muted-foreground">{vi ? 'Hạn:' : 'Due:'}</span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 text-muted-foreground">{vi ? 'Hạn:' : 'Due:'}</span>
                   <span className="font-medium">{data.dueDate ? fmtVN(data.dueDate) : '—'}</span>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="text-muted-foreground">{vi ? 'Cập nhật:' : 'Updated:'}</span>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 text-muted-foreground">{vi ? 'Cập nhật:' : 'Updated:'}</span>
                   <span className="font-medium">{data.updated ? fmtVN(data.updated.slice(0, 10)) : '—'}</span>
                 </div>
               </div>
 
               {data.parent && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <span className="font-semibold text-muted-foreground">{vi ? 'Mục cha: ' : 'Parent: '}</span>
+                  <span className="shrink-0 font-semibold text-muted-foreground">{vi ? 'Mục cha: ' : 'Parent: '}</span>
                   <button type="button" onClick={() => drillInto(data.parent!.key)} className="truncate text-left text-primary hover:underline">
                     [{data.parent.key}] {data.parent.summary}
                   </button>
@@ -337,7 +352,7 @@ export function IssueDetailDrawer({
                 <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {vi ? 'Mô tả' : 'Description'}
                 </h3>
-                <div className="max-h-[42vh] overflow-y-auto rounded-md border bg-muted/20 p-3.5">
+                <div className="rounded-md border bg-muted/20 p-3 sm:max-h-[42vh] sm:overflow-y-auto sm:p-3.5">
                   <AdfContent
                     content={data.descriptionAdf}
                     fallbackText={data.description}
@@ -355,7 +370,7 @@ export function IssueDetailDrawer({
                   </h3>
                   <ul className="space-y-1.5">
                     {data.subtasks.map((st) => (
-                      <li key={st.key} className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs">
+                      <li key={st.key} className="flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-2 text-xs sm:py-1.5">
                         <button type="button" onClick={() => drillInto(st.key)} className="min-w-0 flex-1 truncate text-left hover:text-primary hover:underline">
                           <span className="mr-1.5 font-mono font-semibold text-primary">{st.key}</span>
                           {st.summary}
@@ -369,18 +384,20 @@ export function IssueDetailDrawer({
                 </div>
               )}
 
-              <IssueCommentsList
-                comments={data.comments}
-                currentUserAccountId={data.currentUserAccountId}
-                lang={lang}
-                highlightIds={activeKey === issueKey ? highlightIds : undefined}
-                replyToId={commentsState.replyTo?.id}
-                reactingKey={commentsState.reactingKey}
-                pickerCommentId={commentsState.pickerCommentId}
-                onPickerChange={commentsState.setPickerCommentId}
-                onReply={commentsState.startReply}
-                onToggleReaction={commentsState.toggleReaction}
-              />
+              <div ref={commentsSectionRef}>
+                <IssueCommentsList
+                  comments={data.comments}
+                  currentUserAccountId={data.currentUserAccountId}
+                  lang={lang}
+                  highlightIds={activeKey === issueKey ? highlightIds : undefined}
+                  replyToId={commentsState.replyTo?.id}
+                  reactingKey={commentsState.reactingKey}
+                  pickerCommentId={commentsState.pickerCommentId}
+                  onPickerChange={commentsState.setPickerCommentId}
+                  onReply={commentsState.startReply}
+                  onToggleReaction={commentsState.toggleReaction}
+                />
+              </div>
             </>
           ) : null}
         </div>
