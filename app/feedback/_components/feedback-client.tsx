@@ -15,6 +15,7 @@ import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
+import { FeedbackDetailDrawer } from './feedback-detail-drawer'
 import { ApiError, fetchJson } from '@/lib/api-client'
 import { FEEDBACK_STATUSES, FeedbackStatus } from '@/lib/feedback-apps'
 import { Stage, safeHttpUrl, statusColor } from '@/lib/stages'
@@ -29,7 +30,7 @@ type Item = {
 type JiraStatusInfo = { status: string; statusCategory: string; stage: Stage; summary: string }
 type App = { id: string; name: string; code: string; sheetId?: string; url?: string; total: number; error?: string }
 type SheetSummary = { id: string; name: string; code: string; sheetId: string }
-type Data = { apps: App[]; allApps?: SheetSummary[]; items: Item[]; baseUrl: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
+type Data = { apps: App[]; allApps?: SheetSummary[]; items: Item[]; baseUrl: string; replyCc?: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
 
 const PAGE = 50
 const HIDDEN_SHEETS_KEY = 'dh:feedback:hiddenSheets'
@@ -80,6 +81,7 @@ export function FeedbackClient() {
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null)
   const [createTarget, setCreateTarget] = useState<Item | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [activeFeedbackRef, setActiveFeedbackRef] = useState<{ appId: string; rowId: number } | null>(null)
   const [hiddenSheetIds, setHiddenSheetIds] = useState<string[]>([])
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
   const [draftHidden, setDraftHidden] = useState<string[]>([])
@@ -258,6 +260,10 @@ export function FeedbackClient() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
   const cur = Math.min(page, pages - 1)
   const rows = filtered.slice(cur * PAGE, (cur + 1) * PAGE)
+  const activeFeedback = useMemo(
+    () => (activeFeedbackRef ? (data?.items ?? []).find((x) => x.appId === activeFeedbackRef.appId && x.rowId === activeFeedbackRef.rowId) ?? null : null),
+    [data?.items, activeFeedbackRef],
+  )
   const reset = () => { setStage(undefined); setJiraFilter('all'); setQ(''); setFrom(''); setTo(''); setPage(0) }
   const dirty = !!(stage || jiraFilter !== 'all' || q || from || to)
 
@@ -547,8 +553,15 @@ export function FeedbackClient() {
                             ) : i.id}
                           </td>
                           <td className="max-w-lg py-2.5 pr-3">
-                            <div className="font-medium leading-snug">{i.title || '—'}</div>
-                            {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={i.notes}>{i.notes}</div>}
+                            <button
+                              type="button"
+                              onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId })}
+                              className="group/fb block w-full rounded -mx-1 px-1 py-0.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title={vi ? 'Nhấn để xem toàn bộ feedback' : 'Click to view full feedback'}
+                            >
+                              <div className="line-clamp-2 font-medium leading-snug group-hover/fb:text-primary">{i.title || '—'}</div>
+                              {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{i.notes}</div>}
+                            </button>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                               {safeAppLink ? (
                                 <a href={safeAppLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary hover:underline" title={safeAppLink}>
@@ -559,6 +572,17 @@ export function FeedbackClient() {
                               )}
                               {i.type && <span>· {i.type}</span>}
                               {i.version && <span className="font-mono">· v{i.version}</span>}
+                              <button
+                                type="button"
+                                onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId })}
+                                className={cn(
+                                  'no-print ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary transition-opacity hover:bg-primary/10',
+                                  i.title.length > 110 || i.notes.length > 110 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                                )}
+                              >
+                                <PanelRightOpen className="h-3 w-3" />
+                                {vi ? 'Xem đầy đủ' : 'View full'}
+                              </button>
                             </div>
                           </td>
                           <td className="whitespace-nowrap py-2.5 pr-3">
@@ -691,6 +715,22 @@ export function FeedbackClient() {
               : d,
           )
         }}
+      />
+      <FeedbackDetailDrawer
+        item={activeFeedback}
+        items={filtered}
+        baseUrl={data?.baseUrl ?? ''}
+        replyCc={data?.replyCc}
+        jiraInfo={activeFeedback ? getJira(activeFeedback) : undefined}
+        driftTarget={activeFeedback ? getDriftTarget(activeFeedback) : null}
+        saving={!!activeFeedback && saving === `${activeFeedback.appId}-${activeFeedback.rowId}`}
+        syncBusy={!!syncProgress}
+        lang={lang}
+        onClose={() => setActiveFeedbackRef(null)}
+        onSelectItem={(next) => setActiveFeedbackRef({ appId: next.appId, rowId: next.rowId })}
+        onChangeStatus={(target, next) => changeStatus(target, next)}
+        onCreateJira={(target) => setCreateTarget(target)}
+        onOpenJiraDrawer={(key) => setDetailKey(key)}
       />
       <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
     </div>

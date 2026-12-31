@@ -57,7 +57,8 @@ export async function GET(req: NextRequest) {
       // Jira may not be configured yet; still return Smartsheet feedback
     }
 
-    return NextResponse.json({ ...data, baseUrl, jiraStatuses, fetchedAt: new Date().toISOString() })
+    const replyCc = (process.env.FEEDBACK_REPLY_CC ?? '').trim()
+    return NextResponse.json({ ...data, baseUrl, jiraStatuses, replyCc, fetchedAt: new Date().toISOString() })
   } catch (e) {
     if (e instanceof SmartsheetError) {
       if (e.code === 'NOT_CONFIGURED') return NextResponse.json({ error: e.message, code: e.code })
