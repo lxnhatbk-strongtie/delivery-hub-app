@@ -10,10 +10,12 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
   Mail,
   PanelRightOpen,
   Paperclip,
+  Pencil,
   Plus,
   RotateCcw,
   Tag,
@@ -23,6 +25,7 @@ import {
 } from 'lucide-react'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import type { Lang } from '@/components/language-provider'
+import { LinkJiraForm, type LinkedJiraResult } from './link-jira-inline'
 import { FEEDBACK_STATUSES, type FeedbackStatus } from '@/lib/feedback-apps'
 import { safeHttpUrl, statusColor, type Stage } from '@/lib/stages'
 import { cn } from '@/lib/utils'
@@ -212,6 +215,7 @@ export function FeedbackDetailDrawer({
   onSelectItem,
   onChangeStatus,
   onCreateJira,
+  onJiraLinked,
   onOpenJiraDrawer,
 }: {
   item: FeedbackDrawerItem | null
@@ -229,11 +233,13 @@ export function FeedbackDetailDrawer({
   onSelectItem: (next: FeedbackDrawerItem) => void
   onChangeStatus: (item: FeedbackDrawerItem, next: FeedbackStatus) => void
   onCreateJira: (item: FeedbackDrawerItem) => void
+  onJiraLinked: (item: FeedbackDrawerItem, result: LinkedJiraResult) => void
   onOpenJiraDrawer: (jiraKey: string) => void
 }) {
   const vi = lang === 'vi'
   const [copied, setCopied] = useState(false)
   const [copiedEmail, setCopiedEmail] = useState(false)
+  const [editingJiraKey, setEditingJiraKey] = useState(false)
   const [emailMode, setEmailMode] = useState<FeedbackEmailMode>(initialEmailMode)
   const [emailTo, setEmailTo] = useState('')
   const [emailCc, setEmailCc] = useState('')
@@ -243,6 +249,7 @@ export function FeedbackDetailDrawer({
 
   useEffect(() => {
     if (!item) return
+    setEditingJiraKey(false)
     setEmailMode(initialEmailMode)
     const draft = buildDraft(item, initialEmailMode, replyCc)
     setEmailTo(draft.to)
@@ -660,11 +667,36 @@ export function FeedbackDetailDrawer({
           </div>
 
           {/* JIRA & Sync section */}
-          <div className="space-y-2 rounded-md border bg-muted/20 p-3 text-xs">
-            <div className="font-semibold uppercase tracking-wide text-muted-foreground">
-              {vi ? 'Liên kết JIRA' : 'Linked JIRA ticket'}
+          <div className="space-y-2.5 rounded-md border bg-muted/20 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold uppercase tracking-wide text-muted-foreground">
+                {vi ? 'Liên kết JIRA' : 'Linked JIRA ticket'}
+              </div>
+              {item.jiraKey && !editingJiraKey && (
+                <button
+                  type="button"
+                  onClick={() => setEditingJiraKey(true)}
+                  title={vi ? 'Đổi JIRA key khác' : 'Change linked JIRA key'}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Pencil className="h-3 w-3" />
+                  {vi ? 'Đổi key' : 'Change key'}
+                </button>
+              )}
             </div>
-            {item.jiraKey ? (
+            {editingJiraKey ? (
+              <LinkJiraForm
+                appId={item.appId}
+                rowId={item.rowId}
+                initialKey={item.jiraKey ?? ''}
+                vi={vi}
+                onLinked={(res) => {
+                  onJiraLinked(item, res)
+                  setEditingJiraKey(false)
+                }}
+                onCancel={() => setEditingJiraKey(false)}
+              />
+            ) : item.jiraKey ? (
               <div className="flex flex-wrap items-center gap-2">
                 {baseUrl ? (
                   <IssueKeyLink baseUrl={baseUrl} issueKey={item.jiraKey} />
@@ -702,14 +734,24 @@ export function FeedbackDetailDrawer({
                 )}
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => onCreateJira(item)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-primary/50 bg-primary/5 px-2.5 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {vi ? 'Tạo JIRA từ feedback này' : 'Create JIRA from this feedback'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingJiraKey(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  {vi ? 'Gắn JIRA có sẵn' : 'Link existing JIRA'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCreateJira(item)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-primary/50 bg-primary/5 px-2.5 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {vi ? 'Tạo JIRA mới' : 'Create new JIRA'}
+                </button>
+              </div>
             )}
           </div>
 

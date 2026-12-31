@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Link2, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
 import { FeedbackDetailDrawer, type FeedbackEmailMode } from './feedback-detail-drawer'
+import { LinkJiraForm, type LinkedJiraResult } from './link-jira-inline'
 import { ApiError, fetchJson } from '@/lib/api-client'
 import { FEEDBACK_STATUSES, FeedbackStatus } from '@/lib/feedback-apps'
 import { Stage, safeHttpUrl, statusColor } from '@/lib/stages'
@@ -82,6 +83,7 @@ export function FeedbackClient() {
   const [createTarget, setCreateTarget] = useState<Item | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [activeFeedbackRef, setActiveFeedbackRef] = useState<{ appId: string; rowId: number; mode?: FeedbackEmailMode } | null>(null)
+  const [linkingRowKey, setLinkingRowKey] = useState<string | null>(null)
   const [hiddenSheetIds, setHiddenSheetIds] = useState<string[]>([])
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
   const [draftHidden, setDraftHidden] = useState<string[]>([])
@@ -277,6 +279,23 @@ export function FeedbackClient() {
       )
     }
   }
+
+  const handleJiraLinked = useCallback((target: Pick<Item, 'appId' | 'rowId'>, result: LinkedJiraResult) => {
+    setData((d) =>
+      d
+        ? {
+            ...d,
+            items: d.items.map((x) =>
+              x.appId === target.appId && x.rowId === target.rowId ? { ...x, jiraKey: result.key } : x,
+            ),
+            jiraStatuses: {
+              ...(d.jiraStatuses ?? {}),
+              [result.key.toUpperCase()]: result.jiraStatus,
+            },
+          }
+        : d,
+    )
+  }, [])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
   const cur = Math.min(page, pages - 1)
@@ -675,14 +694,45 @@ export function FeedbackClient() {
                                 )}
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => setCreateTarget(i)}
-                                className="inline-flex items-center gap-1 rounded-md border border-dashed border-primary/50 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
-                              >
-                                <Plus className="h-3 w-3" />
-                                {vi ? 'Tạo JIRA' : 'Create JIRA'}
-                              </button>
+                              <div className="flex flex-col items-start gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setCreateTarget(i)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-primary/50 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  {vi ? 'Tạo JIRA' : 'Create JIRA'}
+                                </button>
+                                <Popover
+                                  open={linkingRowKey === `${i.appId}-${i.rowId}`}
+                                  onOpenChange={(open) => setLinkingRowKey(open ? `${i.appId}-${i.rowId}` : null)}
+                                >
+                                  <PopoverTrigger asChild>
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                                    >
+                                      <Link2 className="h-3 w-3" />
+                                      {vi ? 'Gắn key' : 'Link key'}
+                                    </button>
+                                  </PopoverTrigger>
+                                  <PopoverContent align="start" className="w-72 space-y-2 p-3">
+                                    <div className="text-xs font-medium text-foreground">
+                                      {vi ? `Gắn JIRA có sẵn cho ${i.id}` : `Link existing JIRA to ${i.id}`}
+                                    </div>
+                                    <LinkJiraForm
+                                      appId={i.appId}
+                                      rowId={i.rowId}
+                                      vi={vi}
+                                      onLinked={(res) => {
+                                        handleJiraLinked(i, res)
+                                        setLinkingRowKey(null)
+                                      }}
+                                      onCancel={() => setLinkingRowKey(null)}
+                                    />
+                                  </PopoverContent>
+                                </Popover>
+                              </div>
                             )}
                           </td>
                           <td className="py-2 text-xs">
@@ -764,6 +814,7 @@ export function FeedbackClient() {
         onSelectItem={(next) => setActiveFeedbackRef((prev) => ({ appId: next.appId, rowId: next.rowId, mode: prev?.mode ?? 'reply' }))}
         onChangeStatus={(target, next) => changeStatus(target, next)}
         onCreateJira={(target) => setCreateTarget(target)}
+        onJiraLinked={handleJiraLinked}
         onOpenJiraDrawer={(key) => setDetailKey(key)}
       />
       <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
