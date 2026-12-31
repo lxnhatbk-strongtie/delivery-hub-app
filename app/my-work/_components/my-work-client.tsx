@@ -669,7 +669,7 @@ export function MyWorkClient() {
                               </div>
                               {actionText && (
                                 <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-                                  {actionText}
+                                  <MentionText text={actionText} mentionedNames={issue.lastAction?.mentionedNames} />
                                 </p>
                               )}
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">

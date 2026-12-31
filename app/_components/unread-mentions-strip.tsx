@@ -286,7 +286,12 @@ export function UnreadMentionsStrip({
                   <span className="shrink-0 font-mono font-semibold text-primary">{issue.key}</span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     <span className="font-medium text-foreground">{issue.summary}</span>
-                    {actionText && <span> · {actionText}</span>}
+                    {actionText && (
+                      <span>
+                        {' · '}
+                        <MentionText text={actionText} mentionedNames={issue.lastAction?.mentionedNames} />
+                      </span>
+                    )}
                   </span>
                   {issue.status && (
                     <span

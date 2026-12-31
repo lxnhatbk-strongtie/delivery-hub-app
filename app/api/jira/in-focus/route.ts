@@ -46,6 +46,7 @@ type RawIssue = {
 export type FocusLastAction = {
   type: 'comment' | 'status' | 'worklog' | 'assignee' | 'update' | 'created' | 'assigned' | 'prev_assigned';
   detail?: string;
+  mentionedNames?: string[];
   at?: string | null;
 };
 
@@ -63,13 +64,46 @@ export type FocusIssue = {
   lastAction: FocusLastAction | null;
 };
 
+function extractMentionNames(value: unknown, out: Set<string>): void {
+  if (!value) return;
+  if (Array.isArray(value)) {
+    for (const item of value) extractMentionNames(item, out);
+    return;
+  }
+  if (typeof value !== 'object') return;
+  const node = value as { type?: string; attrs?: { text?: unknown }; content?: unknown };
+  if (node.type === 'mention' && typeof node.attrs?.text === 'string') {
+    const clean = node.attrs.text.trim().replace(/^@+/, '').trim();
+    if (clean) out.add(clean);
+  }
+  extractMentionNames(node.content, out);
+}
+
 function plainText(value: unknown): string {
   if (!value) return '';
   if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join(' ').trim();
+  if (Array.isArray(value)) {
+    return value
+      .map(plainText)
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+([.,!?;:])/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
   if (typeof value === 'object') {
-    const node = value as { text?: string; attrs?: { text?: string }; content?: unknown };
-    return [node.text ?? node.attrs?.text ?? '', plainText(node.content)].filter(Boolean).join(' ').trim();
+    const node = value as { type?: string; text?: string; attrs?: Record<string, unknown>; content?: unknown };
+    if (node.type === 'mention') {
+      const raw = typeof node.attrs?.text === 'string' ? node.attrs.text.trim() : '';
+      if (!raw) return '';
+      return raw.startsWith('@') ? raw : `@${raw}`;
+    }
+    if (node.type === 'emoji') {
+      const raw = typeof node.attrs?.text === 'string' ? node.attrs.text : typeof node.attrs?.shortName === 'string' ? node.attrs.shortName : '';
+      return raw.trim();
+    }
+    if (node.type === 'hardBreak') return ' ';
+    return [node.text ?? '', plainText(node.content)].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   }
   return '';
 }
@@ -86,9 +120,12 @@ function resolveLastAction(issue: RawIssue, accountId: string): FocusLastAction 
   for (const c of issue.fields?.comment?.comments ?? []) {
     if (c.author?.accountId !== accountId) continue;
     const text = plainText(c.body).replace(/\s+/g, ' ').trim();
+    const names = new Set<string>();
+    extractMentionNames(c.body, names);
     push({
       type: 'comment',
-      detail: text.slice(0, 90),
+      detail: text.slice(0, 120),
+      ...(names.size > 0 ? { mentionedNames: Array.from(names) } : {}),
       at: c.updated ?? c.created ?? null,
     });
   }
@@ -123,8 +160,8 @@ function resolveLastAction(issue: RawIssue, accountId: string): FocusLastAction 
 
   if (candidates.length > 0) {
     candidates.sort((a, b) => b.ts - a.ts);
-    const { type, detail, at } = candidates[0];
-    return { type, detail, at };
+    const { type, detail, mentionedNames, at } = candidates[0];
+    return { type, detail, ...(mentionedNames ? { mentionedNames } : {}), at };
   }
 
   if (issue.fields?.assignee?.accountId === accountId) {
