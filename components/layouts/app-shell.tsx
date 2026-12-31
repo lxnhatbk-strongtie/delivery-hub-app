@@ -46,22 +46,24 @@ export function AppShell({
       {/* Full-width top header: logo + collapse toggle stay stationary; respects iOS safe-area-inset-top */}
       <header className="sticky top-0 z-40 border-b border-border/80 bg-[hsl(var(--surface-chrome)/0.92)] pt-[env(safe-area-inset-top)] backdrop-blur-md print:hidden">
         <div className="flex h-14 items-center gap-2.5 px-3 sm:px-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0 lg:hidden"
-            onClick={() => setSidebarOpen(true)}
-            aria-label={lang === 'vi' ? 'Mở menu' : 'Open menu'}
-            aria-expanded={sidebarOpen}
-          >
-            <PanelLeft className="h-4 w-4" />
-          </Button>
+          {!bottomNav && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0 lg:hidden"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={lang === 'vi' ? 'Mở menu' : 'Open menu'}
+              aria-expanded={sidebarOpen}
+            >
+              <PanelLeft className="h-4 w-4" />
+            </Button>
+          )}
           {header}
         </div>
       </header>
 
       {/* Mobile overlay */}
-      {sidebarOpen && (
+      {!bottomNav && sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
