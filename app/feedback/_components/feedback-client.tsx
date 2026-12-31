@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ExternalLink, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { useLanguage } from '@/components/language-provider'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
-import { FeedbackDetailDrawer } from './feedback-detail-drawer'
+import { FeedbackDetailDrawer, type FeedbackEmailMode } from './feedback-detail-drawer'
 import { ApiError, fetchJson } from '@/lib/api-client'
 import { FEEDBACK_STATUSES, FeedbackStatus } from '@/lib/feedback-apps'
 import { Stage, safeHttpUrl, statusColor } from '@/lib/stages'
@@ -30,7 +30,7 @@ type Item = {
 type JiraStatusInfo = { status: string; statusCategory: string; stage: Stage; summary: string }
 type App = { id: string; name: string; code: string; sheetId?: string; url?: string; total: number; error?: string }
 type SheetSummary = { id: string; name: string; code: string; sheetId: string }
-type Data = { apps: App[]; allApps?: SheetSummary[]; items: Item[]; baseUrl: string; replyCc?: string; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
+type Data = { apps: App[]; allApps?: SheetSummary[]; items: Item[]; baseUrl: string; replyCc?: string; teamEmails?: string[]; jiraStatuses?: Record<string, JiraStatusInfo>; fetchedAt?: string; error?: string; code?: string }
 
 const PAGE = 50
 const HIDDEN_SHEETS_KEY = 'dh:feedback:hiddenSheets'
@@ -81,7 +81,7 @@ export function FeedbackClient() {
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null)
   const [createTarget, setCreateTarget] = useState<Item | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
-  const [activeFeedbackRef, setActiveFeedbackRef] = useState<{ appId: string; rowId: number } | null>(null)
+  const [activeFeedbackRef, setActiveFeedbackRef] = useState<{ appId: string; rowId: number; mode?: FeedbackEmailMode } | null>(null)
   const [hiddenSheetIds, setHiddenSheetIds] = useState<string[]>([])
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
   const [draftHidden, setDraftHidden] = useState<string[]>([])
@@ -572,17 +572,28 @@ export function FeedbackClient() {
                               )}
                               {i.type && <span>· {i.type}</span>}
                               {i.version && <span className="font-mono">· v{i.version}</span>}
-                              <button
-                                type="button"
-                                onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId })}
-                                className={cn(
-                                  'no-print ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary transition-opacity hover:bg-primary/10',
-                                  i.title.length > 110 || i.notes.length > 110 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-                                )}
-                              >
-                                <PanelRightOpen className="h-3 w-3" />
-                                {vi ? 'Xem đầy đủ' : 'View full'}
-                              </button>
+                              <div className="no-print ml-auto inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId, mode: 'assign' })}
+                                  title={vi ? 'Assign email nhờ thành viên hỗ trợ trả lời' : 'Assign feedback via email'}
+                                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                                >
+                                  <UserPlus className="h-3 w-3" />
+                                  Assign
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId, mode: 'reply' })}
+                                  className={cn(
+                                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary transition-opacity hover:bg-primary/10',
+                                    i.title.length > 110 || i.notes.length > 110 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                                  )}
+                                >
+                                  <PanelRightOpen className="h-3 w-3" />
+                                  {vi ? 'Xem đầy đủ' : 'View full'}
+                                </button>
+                              </div>
                             </div>
                           </td>
                           <td className="whitespace-nowrap py-2.5 pr-3">
@@ -721,13 +732,15 @@ export function FeedbackClient() {
         items={filtered}
         baseUrl={data?.baseUrl ?? ''}
         replyCc={data?.replyCc}
+        teamEmails={data?.teamEmails}
+        initialEmailMode={activeFeedbackRef?.mode ?? 'reply'}
         jiraInfo={activeFeedback ? getJira(activeFeedback) : undefined}
         driftTarget={activeFeedback ? getDriftTarget(activeFeedback) : null}
         saving={!!activeFeedback && saving === `${activeFeedback.appId}-${activeFeedback.rowId}`}
         syncBusy={!!syncProgress}
         lang={lang}
         onClose={() => setActiveFeedbackRef(null)}
-        onSelectItem={(next) => setActiveFeedbackRef({ appId: next.appId, rowId: next.rowId })}
+        onSelectItem={(next) => setActiveFeedbackRef((prev) => ({ appId: next.appId, rowId: next.rowId, mode: prev?.mode ?? 'reply' }))}
         onChangeStatus={(target, next) => changeStatus(target, next)}
         onCreateJira={(target) => setCreateTarget(target)}
         onOpenJiraDrawer={(key) => setDetailKey(key)}

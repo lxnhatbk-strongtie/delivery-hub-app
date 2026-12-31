@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRightLeft,
   Calendar,
@@ -15,8 +15,10 @@ import {
   PanelRightOpen,
   Paperclip,
   Plus,
+  RotateCcw,
   Tag,
   User,
+  UserPlus,
   X,
 } from 'lucide-react'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -56,9 +58,12 @@ export type FeedbackDrawerJiraInfo = {
   summary: string
 }
 
-const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
+export type FeedbackEmailMode = 'reply' | 'assign'
 
-function parseSubmitter(raw: string): { name: string; email: string } {
+const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i
+const MAX_URL_BODY_CHARS = 1200
+
+function parseContact(raw: string): { name: string; email: string } {
   const trimmed = (raw ?? '').trim()
   if (!trimmed) return { name: '', email: '' }
   const match = trimmed.match(EMAIL_RE)
@@ -84,21 +89,102 @@ function parseSubmitter(raw: string): { name: string; email: string } {
   return { name, email }
 }
 
-function buildReplyEmail(item: FeedbackDrawerItem, replyCc?: string) {
-  const { name, email } = parseSubmitter(item.submittedBy)
-  const ccList = (replyCc ?? '')
-    .split(/[;,]/)
-    .map((s) => s.trim())
-    .filter((s) => EMAIL_RE.test(s) && s.toLowerCase() !== email.toLowerCase())
-  const cc = ccList.join(',')
+function parseEmailList(raw: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of (raw ?? '').split(/[;,\s]+/)) {
+    const m = part.trim().match(EMAIL_RE)
+    if (!m) continue
+    const addr = m[0].trim()
+    const key = addr.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(addr)
+  }
+  return out
+}
 
+function sanitizeAddressListForMailto(raw: string): string {
+  // RFC 6068: keep '@' and ',' unencoded so Outlook / Apple Mail / OS protocol handlers parse recipients reliably.
+  return parseEmailList(raw).join(',')
+}
+
+function trimForUrl(body: string, link?: string): string {
+  if (body.length <= MAX_URL_BODY_CHARS) return body
+  const suffix = link ? `\n...\n(Full feedback: ${link})` : '\n...'
+  return `${body.slice(0, Math.max(200, MAX_URL_BODY_CHARS - suffix.length)).trimEnd()}${suffix}`
+}
+
+function buildMailtoHref(toRaw: string, ccRaw: string, subject: string, body: string, link?: string): string {
+  const to = sanitizeAddressListForMailto(toRaw)
+  const cc = sanitizeAddressListForMailto(ccRaw)
+  const safeBody = trimForUrl(body, link)
+  const params: string[] = []
+  if (cc) params.push(`cc=${cc}`)
+  if (subject.trim()) params.push(`subject=${encodeURIComponent(subject.trim())}`)
+  if (safeBody.trim()) params.push(`body=${encodeURIComponent(safeBody.replace(/\r?\n/g, '\r\n'))}`)
+  return `mailto:${to}${params.length ? `?${params.join('&')}` : ''}`
+}
+
+function buildOutlookWebHref(toRaw: string, ccRaw: string, subject: string, body: string, link?: string): string {
+  const to = parseEmailList(toRaw).join(';')
+  const cc = parseEmailList(ccRaw).join(';')
+  const safeBody = trimForUrl(body, link)
+  const qs = new URLSearchParams()
+  if (to) qs.set('to', to)
+  if (cc) qs.set('cc', cc)
+  if (subject.trim()) qs.set('subject', subject.trim())
+  if (safeBody.trim()) qs.set('body', safeBody)
+  return `https://outlook.office.com/mail/deeplink/compose?${qs.toString()}`
+}
+
+function buildDraft(item: FeedbackDrawerItem, mode: FeedbackEmailMode, replyCc?: string) {
+  const submitter = parseContact(item.submittedBy)
+  const assigned = parseContact(item.assignedTo)
   const firstLine = (item.title || '').split(/\r?\n/)[0]?.trim() ?? ''
   const shortTitle = firstLine.length > 72 ? `${firstLine.slice(0, 69)}...` : firstLine
+  const ccList = parseEmailList(replyCc ?? '')
+
+  if (mode === 'assign') {
+    const to = assigned.email
+    const cc = ccList.filter((addr) => addr.toLowerCase() !== to.toLowerCase()).join(', ')
+    const subject = shortTitle
+      ? `Please review: [${item.app} Feedback ${item.id}] ${shortTitle}`
+      : `Please review: [${item.app} Feedback ${item.id}]`
+    const safeLink = safeHttpUrl(item.link)
+    const feedbackSnippet =
+      item.title.length > 700
+        ? `${item.title.slice(0, 697).trimEnd()}...`
+        : item.title || '—'
+    const detailLines = [
+      `ID: ${item.id}`,
+      `App: ${item.app}${item.version ? ` (v${item.version})` : ''}`,
+      item.submittedBy ? `Customer: ${item.submittedBy}` : '',
+      item.date ? `Date: ${fmtVN(item.date)}` : '',
+      `Feedback:\n${feedbackSnippet}`,
+      item.notes ? `Notes:\n${item.notes.length > 300 ? `${item.notes.slice(0, 297).trimEnd()}...` : item.notes}` : '',
+      safeLink ? `Smartsheet: ${safeLink}` : '',
+    ].filter(Boolean)
+
+    const body = [
+      'Hi,',
+      'Could you please help me review this customer feedback and respond to the customer?',
+      '',
+      '--- Feedback Details ---',
+      ...detailLines,
+      '',
+      'Best regards,',
+    ].join('\n')
+
+    return { to, cc, subject, body }
+  }
+
+  const to = submitter.email
+  const cc = ccList.filter((addr) => addr.toLowerCase() !== to.toLowerCase()).join(', ')
   const subject = shortTitle
     ? `Re: [${item.app} Feedback ${item.id}] ${shortTitle}`
     : `Re: [${item.app} Feedback ${item.id}]`
-
-  const greetingName = name || '[Name]'
+  const greetingName = submitter.name || '[Name]'
   const body = [
     `Hi ${greetingName},`,
     'Thank you for using our application and sharing your feedback. We appreciate your input.',
@@ -107,13 +193,7 @@ function buildReplyEmail(item: FeedbackDrawerItem, replyCc?: string) {
     'Best regards,',
   ].join('\n')
 
-  const queryParts: string[] = []
-  if (cc) queryParts.push(`cc=${encodeURIComponent(cc)}`)
-  queryParts.push(`subject=${encodeURIComponent(subject)}`)
-  queryParts.push(`body=${encodeURIComponent(body.replace(/\n/g, '\r\n'))}`)
-  const mailtoHref = `mailto:${encodeURIComponent(email)}?${queryParts.join('&')}`
-
-  return { to: email, cc: ccList, subject, body, mailtoHref }
+  return { to, cc, subject, body }
 }
 
 export function FeedbackDetailDrawer({
@@ -121,6 +201,8 @@ export function FeedbackDetailDrawer({
   items,
   baseUrl,
   replyCc,
+  teamEmails = [],
+  initialEmailMode = 'reply',
   jiraInfo,
   driftTarget,
   saving,
@@ -136,6 +218,8 @@ export function FeedbackDetailDrawer({
   items: FeedbackDrawerItem[]
   baseUrl: string
   replyCc?: string
+  teamEmails?: string[]
+  initialEmailMode?: FeedbackEmailMode
   jiraInfo?: FeedbackDrawerJiraInfo
   driftTarget: FeedbackStatus | null
   saving: boolean
@@ -149,7 +233,28 @@ export function FeedbackDetailDrawer({
 }) {
   const vi = lang === 'vi'
   const [copied, setCopied] = useState(false)
-  const [copiedReply, setCopiedReply] = useState(false)
+  const [copiedEmail, setCopiedEmail] = useState(false)
+  const [emailMode, setEmailMode] = useState<FeedbackEmailMode>(initialEmailMode)
+  const [emailTo, setEmailTo] = useState('')
+  const [emailCc, setEmailCc] = useState('')
+  const [emailSubject, setEmailSubject] = useState('')
+  const [emailBody, setEmailBody] = useState('')
+  const composerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!item) return
+    setEmailMode(initialEmailMode)
+    const draft = buildDraft(item, initialEmailMode, replyCc)
+    setEmailTo(draft.to)
+    setEmailCc(draft.cc)
+    setEmailSubject(draft.subject)
+    setEmailBody(draft.body)
+    if (initialEmailMode === 'assign') {
+      requestAnimationFrame(() => {
+        composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      })
+    }
+  }, [item?.appId, item?.rowId, initialEmailMode, replyCc]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!item) return
@@ -166,13 +271,46 @@ export function FeedbackDetailDrawer({
   const prevItem = currentIdx > 0 ? items[currentIdx - 1] : null
   const nextItem = currentIdx >= 0 && currentIdx < items.length - 1 ? items[currentIdx + 1] : null
   const safeLink = safeHttpUrl(item.link)
-  const reply = buildReplyEmail(item, replyCc)
 
-  const copyReplyTemplate = () => {
+  const switchMode = (nextMode: FeedbackEmailMode, scrollToComposer = false) => {
+    setEmailMode(nextMode)
+    const draft = buildDraft(item, nextMode, replyCc)
+    setEmailTo(draft.to)
+    setEmailCc(draft.cc)
+    setEmailSubject(draft.subject)
+    setEmailBody(draft.body)
+    if (scrollToComposer) {
+      requestAnimationFrame(() => {
+        composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      })
+    }
+  }
+
+  const resetDraft = () => {
+    const draft = buildDraft(item, emailMode, replyCc)
+    setEmailTo(draft.to)
+    setEmailCc(draft.cc)
+    setEmailSubject(draft.subject)
+    setEmailBody(draft.body)
+  }
+
+  const toggleTeammate = (addr: string) => {
+    const current = parseEmailList(emailTo)
+    const lower = addr.toLowerCase()
+    const exists = current.some((x) => x.toLowerCase() === lower)
+    const next = exists ? current.filter((x) => x.toLowerCase() !== lower) : [...current, addr]
+    setEmailTo(next.join(', '))
+  }
+
+  const mailtoHref = buildMailtoHref(emailTo, emailCc, emailSubject, emailBody, safeLink ?? undefined)
+  const outlookWebHref = buildOutlookWebHref(emailTo, emailCc, emailSubject, emailBody, safeLink ?? undefined)
+  const selectedAssignees = new Set(parseEmailList(emailTo).map((e) => e.toLowerCase()))
+
+  const copyEmailBody = () => {
     try {
-      void navigator.clipboard.writeText(reply.body)
-      setCopiedReply(true)
-      setTimeout(() => setCopiedReply(false), 1500)
+      void navigator.clipboard.writeText(emailBody)
+      setCopiedEmail(true)
+      setTimeout(() => setCopiedEmail(false), 1500)
     } catch {
       // ignore clipboard errors
     }
@@ -210,7 +348,7 @@ export function FeedbackDetailDrawer({
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate font-mono text-sm font-bold text-primary">{item.id}</span>
             <button
               type="button"
@@ -221,22 +359,32 @@ export function FeedbackDetailDrawer({
             >
               {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
             </button>
-            <a
-              href={reply.mailtoHref}
-              title={
-                reply.to
-                  ? vi
-                    ? `Trả lời email tới ${reply.to}${reply.cc.length ? ` (CC: ${reply.cc.join(', ')})` : ''}`
-                    : `Reply via email to ${reply.to}${reply.cc.length ? ` (CC: ${reply.cc.join(', ')})` : ''}`
-                  : vi
-                    ? 'Mở email mẫu (chưa có email người gửi)'
-                    : 'Open email draft (no submitter email found)'
-              }
-              className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+            <button
+              type="button"
+              onClick={() => switchMode('reply', true)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium transition-colors',
+                emailMode === 'reply'
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'text-muted-foreground hover:border-primary/30 hover:text-foreground',
+              )}
             >
               <Mail className="h-3 w-3" />
               {vi ? 'Trả lời' : 'Reply'}
-            </a>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('assign', true)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium transition-colors',
+                emailMode === 'assign'
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'text-muted-foreground hover:border-primary/30 hover:text-foreground',
+              )}
+            >
+              <UserPlus className="h-3 w-3" />
+              Assign
+            </button>
             {safeLink && (
               <a
                 href={safeLink}
@@ -248,7 +396,7 @@ export function FeedbackDetailDrawer({
               </a>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {currentIdx >= 0 && items.length > 1 && (
               <div className="mr-1 inline-flex items-center gap-0.5 rounded-md border bg-muted/40 p-0.5 text-[11px]">
                 <button
@@ -367,56 +515,148 @@ export function FeedbackDetailDrawer({
             </div>
           </div>
 
-          {/* Reply via Email */}
-          <div className="space-y-2.5 rounded-md border bg-muted/20 p-3 text-xs">
+          {/* Email Composer: Reply to Customer / Assign to Teammate */}
+          <div ref={composerRef} className="space-y-3 rounded-md border bg-muted/20 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wide text-muted-foreground">
-                <Mail className="h-3.5 w-3.5" />
-                {vi ? 'Phản hồi qua Email' : 'Reply via Email'}
-              </span>
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex rounded-md border bg-background p-0.5">
                 <button
                   type="button"
-                  onClick={copyReplyTemplate}
-                  className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                >
-                  {copiedReply ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                  {copiedReply ? (vi ? 'Đã chép' : 'Copied') : (vi ? 'Chép mẫu' : 'Copy template')}
-                </button>
-                <a
-                  href={reply.mailtoHref}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                  onClick={() => switchMode('reply')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    emailMode === 'reply'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
                 >
                   <Mail className="h-3 w-3" />
-                  {vi ? 'Mở Email' : 'Open Email'}
+                  {vi ? 'Trả lời khách hàng' : 'Reply to customer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode('assign')}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    emailMode === 'assign'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <UserPlus className="h-3 w-3" />
+                  {vi ? 'Assign hỗ trợ' : 'Assign to teammate'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={resetDraft}
+                title={vi ? 'Khôi phục mẫu mặc định' : 'Reset template'}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <RotateCcw className="h-3 w-3" />
+                {vi ? 'Mẫu gốc' : 'Reset'}
+              </button>
+            </div>
+
+            {emailMode === 'assign' && teamEmails.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {vi ? 'Chọn nhanh thành viên team:' : 'Quick-pick teammate:'}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {teamEmails.map((addr) => {
+                    const active = selectedAssignees.has(addr.toLowerCase())
+                    const shortLabel = addr.split('@')[0] ?? addr
+                    return (
+                      <button
+                        key={addr}
+                        type="button"
+                        onClick={() => toggleTeammate(addr)}
+                        title={addr}
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors',
+                          active
+                            ? 'border-primary bg-primary/15 font-semibold text-primary'
+                            : 'bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                        )}
+                      >
+                        {shortLabel}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <label className="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">To:</label>
+                <input
+                  type="text"
+                  value={emailTo}
+                  onChange={(e) => setEmailTo(e.target.value)}
+                  placeholder={
+                    emailMode === 'assign'
+                      ? vi ? 'Chọn thành viên hoặc nhập email...' : 'Pick teammate or enter email...'
+                      : vi ? 'Email khách hàng...' : 'Customer email...'
+                  }
+                  className="h-7 flex-1 rounded border bg-background px-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">CC:</label>
+                <input
+                  type="text"
+                  value={emailCc}
+                  onChange={(e) => setEmailCc(e.target.value)}
+                  placeholder="CC email(s)..."
+                  className="h-7 flex-1 rounded border bg-background px-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">Subject:</label>
+                <input
+                  type="text"
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  className="h-7 flex-1 rounded border bg-background px-2 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                />
+              </div>
+              <textarea
+                value={emailBody}
+                onChange={(e) => setEmailBody(e.target.value)}
+                rows={emailMode === 'assign' ? 9 : 6}
+                className="w-full rounded border bg-background p-2.5 font-sans text-[11px] leading-relaxed text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <a
+                  href={outlookWebHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  {vi ? 'Mở Outlook Web' : 'Open Outlook Web'}
+                </a>
+                <a
+                  href={mailtoHref}
+                  className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                >
+                  <Mail className="h-3 w-3" />
+                  {vi ? 'Mở ứng dụng Mail' : 'Open Mail App'}
                 </a>
               </div>
+              <button
+                type="button"
+                onClick={copyEmailBody}
+                className="inline-flex items-center gap-1 rounded-md border bg-background px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+              >
+                {copiedEmail ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                {copiedEmail ? (vi ? 'Đã chép nội dung' : 'Copied body') : (vi ? 'Chép nội dung' : 'Copy body')}
+              </button>
             </div>
-            <div className="space-y-1 text-[11px]">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-muted-foreground">To:</span>
-                {reply.to ? (
-                  <span className="rounded bg-background px-1.5 py-0.5 font-mono text-foreground">{reply.to}</span>
-                ) : (
-                  <span className="italic text-amber-600 dark:text-amber-400">
-                    {vi ? 'Không tìm thấy email trong cột Người gửi (bạn tự điền trong ứng dụng Email)' : 'No email found in Submitter (fill manually in your Email app)'}
-                  </span>
-                )}
-              </div>
-              {reply.cc.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-medium text-muted-foreground">CC:</span>
-                  {reply.cc.map((addr) => (
-                    <span key={addr} className="rounded bg-background px-1.5 py-0.5 font-mono text-foreground">
-                      {addr}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <pre className="whitespace-pre-wrap break-words rounded border bg-background/80 p-2.5 font-sans text-[11px] leading-relaxed text-muted-foreground">
-              {reply.body}
-            </pre>
           </div>
 
           {/* JIRA & Sync section */}

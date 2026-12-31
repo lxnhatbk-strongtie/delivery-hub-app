@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getJiraConfig, mapLimit, searchIssues } from '@/lib/jira'
+import { envDefaultSettings } from '@/lib/settings-store'
 import { SmartsheetError, loadFeedback } from '@/lib/smartsheet'
 import { classifyStage, Stage } from '@/lib/stages'
 import { SHEET_ID_RE } from '@/lib/validation'
@@ -23,11 +24,13 @@ export async function GET(req: NextRequest) {
       : undefined
     const data = await loadFeedback(req.nextUrl.searchParams.get('refresh') === '1', undefined, excludeSheetIds)
     let baseUrl = ''
+    let teamEmails: string[] = envDefaultSettings().teamEmails
     const jiraStatuses: Record<string, FeedbackJiraStatus> = {}
 
     try {
       const cfg = await getJiraConfig()
       baseUrl = cfg.baseUrl
+      if (cfg.teamEmails && cfg.teamEmails.length > 0) teamEmails = cfg.teamEmails
       const uniqueKeys = Array.from(
         new Set(
           data.items
@@ -58,7 +61,7 @@ export async function GET(req: NextRequest) {
     }
 
     const replyCc = (process.env.FEEDBACK_REPLY_CC ?? '').trim()
-    return NextResponse.json({ ...data, baseUrl, jiraStatuses, replyCc, fetchedAt: new Date().toISOString() })
+    return NextResponse.json({ ...data, baseUrl, jiraStatuses, replyCc, teamEmails, fetchedAt: new Date().toISOString() })
   } catch (e) {
     if (e instanceof SmartsheetError) {
       if (e.code === 'NOT_CONFIGURED') return NextResponse.json({ error: e.message, code: e.code })
