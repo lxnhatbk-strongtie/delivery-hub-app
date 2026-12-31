@@ -104,6 +104,17 @@ export function FeedbackClient() {
     const initialHidden = readHiddenSheetIds()
     setHiddenSheetIds(initialHidden)
     setDraftHidden(initialHidden)
+    const openParam = new URLSearchParams(window.location.search).get('open')?.trim()
+    if (openParam) {
+      const sep = openParam.lastIndexOf(':')
+      if (sep > 0) {
+        const targetAppId = openParam.slice(0, sep)
+        const targetRowId = Number(openParam.slice(sep + 1))
+        if (targetAppId && Number.isSafeInteger(targetRowId) && targetRowId > 0) {
+          setActiveFeedbackRef({ appId: targetAppId, rowId: targetRowId, mode: 'reply' })
+        }
+      }
+    }
     queueMicrotask(() => load(false, initialHidden))
     const onSynced = () => {
       const next = readHiddenSheetIds()
@@ -111,8 +122,18 @@ export function FeedbackClient() {
       setDraftHidden(next)
       load(false, next)
     }
+    const onOpenFeedback = (e: Event) => {
+      const detail = (e as CustomEvent<{ appId?: string; rowId?: number }>).detail
+      if (!detail?.appId || !detail.rowId) return
+      setActiveFeedbackRef({ appId: detail.appId, rowId: detail.rowId, mode: 'reply' })
+      load(true)
+    }
     window.addEventListener(HIDDEN_SHEETS_EVENT, onSynced)
-    return () => window.removeEventListener(HIDDEN_SHEETS_EVENT, onSynced)
+    window.addEventListener('dh:open-feedback-item', onOpenFeedback)
+    return () => {
+      window.removeEventListener(HIDDEN_SHEETS_EVENT, onSynced)
+      window.removeEventListener('dh:open-feedback-item', onOpenFeedback)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

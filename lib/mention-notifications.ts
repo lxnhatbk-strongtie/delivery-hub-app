@@ -110,11 +110,12 @@ export function buildBadgedFaviconHref(unread: number): string {
 
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">' +
-    '<rect x="8" y="8" width="240" height="240" rx="56" ry="56" fill="#1A73E8"/>' +
-    '<rect x="48" y="150" width="40" height="62" rx="8" fill="#FFFFFF"/>' +
-    '<rect x="108" y="116" width="40" height="96" rx="8" fill="#FFFFFF"/>' +
-    '<rect x="168" y="82" width="40" height="130" rx="8" fill="#FFFFFF"/>' +
-    '<path d="M52 108 L78 134 L124 70" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#2B7FFF"/><stop offset="50%" stop-color="#1A5EE8"/><stop offset="100%" stop-color="#4338CA"/></linearGradient></defs>' +
+    '<rect x="0" y="0" width="256" height="256" rx="60" ry="60" fill="url(#g)"/>' +
+    '<rect x="54" y="152" width="38" height="48" rx="12" fill="#FFFFFF" fill-opacity="0.56"/>' +
+    '<rect x="109" y="120" width="38" height="80" rx="12" fill="#FFFFFF" fill-opacity="0.80"/>' +
+    '<rect x="164" y="72" width="38" height="128" rx="12" fill="#FFFFFF"/>' +
+    '<path d="M58 96 L79 117 L122 66" fill="none" stroke="#FFFFFF" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>' +
     badgeShape +
     `<text x="${textX}" y="78" text-anchor="middle" dominant-baseline="central" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="700">${label}</text>` +
     '</svg>'

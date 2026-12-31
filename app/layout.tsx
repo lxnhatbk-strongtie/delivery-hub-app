@@ -19,7 +19,11 @@ export async function generateMetadata(): Promise<Metadata> {
     title: 'Delivery Hub — Product Delivery Progress',
     description: 'Project status overview, release tracking, customer feedback, and weekly reports from JIRA.',
     manifest: '/manifest.webmanifest',
-    icons: { icon: '/favicon.svg', shortcut: '/favicon.svg', apple: '/icon-192.png' },
+    icons: {
+      icon: '/favicon.svg',
+      shortcut: '/favicon.svg',
+      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    },
     appleWebApp: { capable: true, title: 'Delivery Hub', statusBarStyle: 'default' },
     openGraph: {
       title: 'Delivery Hub',
@@ -30,7 +34,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export const viewport = {
-  themeColor: '#1A73E8',
+  themeColor: '#1A5EE8',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover' as const,

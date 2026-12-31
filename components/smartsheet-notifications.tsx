@@ -1,12 +1,15 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ExternalLink, FileSpreadsheet, Loader2, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
+import { DesktopNotificationToggle } from '@/components/desktop-notification-toggle'
 import { useLanguage } from '@/components/language-provider'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
+import { processDesktopAlerts } from '@/lib/desktop-notifications'
 import { type FeedbackStatus } from '@/lib/feedback-apps'
 import { useGlobalRefresh } from '@/lib/global-refresh'
 import { SMARTSHEET_SEEN_EVENT, syncPrefsPatch } from '@/lib/prefs-sync'
@@ -52,6 +55,7 @@ function readSeen(): Set<string> {
 }
 
 export function SmartsheetNotifications() {
+  const router = useRouter()
   const { lang } = useLanguage()
   const vi = lang === 'vi'
   const [open, setOpen] = useState(false)
@@ -174,6 +178,38 @@ export function SmartsheetNotifications() {
   }, [unread])
 
   useEffect(() => {
+    if (loading || !seenReady || !configured || error) return
+    const allIds = items.map(seenId)
+    const unreadAlerts = items
+      .filter((item) => !seen.has(seenId(item)))
+      .map((item) => {
+        const key = seenId(item)
+        const sender = item.submittedBy ? `${item.submittedBy}: ` : ''
+        const snippet = (item.title || item.notes || item.id).trim()
+        const body = `${sender}${snippet}`
+        return {
+          id: key,
+          title: vi ? `Feedback mới · ${item.app}` : `New Feedback · ${item.app}`,
+          body: body.length > 150 ? `${body.slice(0, 147)}...` : body,
+          onClick: () => {
+            router.push(`/feedback?open=${encodeURIComponent(key)}`)
+            window.dispatchEvent(new CustomEvent('dh:open-feedback-item', { detail: { appId: item.appId, rowId: item.rowId } }))
+          },
+        }
+      })
+    processDesktopAlerts('smartsheet', allIds, unreadAlerts, (fresh) => ({
+      title: vi ? `${fresh.length} feedback mới trên Smartsheet` : `${fresh.length} new Smartsheet feedback items`,
+      body: fresh
+        .slice(0, 3)
+        .map((x) => x.body)
+        .join(' · '),
+      onClick: () => {
+        router.push('/feedback')
+      },
+    }))
+  }, [loading, seenReady, configured, error, items, seen, router, vi])
+
+  useEffect(() => {
     return () => {
       setNotificationBadgeCount('smartsheet', 0)
     }
@@ -238,6 +274,7 @@ export function SmartsheetNotifications() {
               </span>
             </div>
           </div>
+          <DesktopNotificationToggle vi={vi} />
           {error && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{error}</div>}
           {storageError && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{vi ? 'Không thể đọc hoặc lưu trạng thái đã đọc trong trình duyệt.' : 'Unable to read or save read state in the browser.'}</div>}
           <div className="max-h-[420px] overflow-y-auto">

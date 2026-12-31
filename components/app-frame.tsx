@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import {
   AtSign,
-  BarChart3,
   CalendarRange,
   ChevronRight,
   FileText,
@@ -280,9 +279,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center gap-2 px-1 pt-0.5 lg:hidden">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1A73E8] to-[#4285F4] text-white shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8]">
-          <BarChart3 className="h-4 w-4" />
-        </span>
+        <img src="/favicon.svg" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-[7px] shadow-sm" />
         <span className="font-display text-sm font-semibold tracking-tight text-foreground">Delivery Hub</span>
       </div>
 
@@ -327,9 +324,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         </button>
 
         <Link href="/" title="Delivery Hub" className="flex shrink-0 items-center gap-2 rounded-lg py-0.5 pr-1">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1A73E8] to-[#4285F4] text-white shadow-sm dark:from-[#537FC4] dark:to-[#3A62A8]">
-            <BarChart3 className="h-4 w-4" />
-          </span>
+          <img src="/favicon.svg" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-[7px] shadow-sm" />
           <span className="font-display text-[15px] font-semibold tracking-tight text-foreground">Delivery Hub</span>
         </Link>
 

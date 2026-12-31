@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { ArrowRight, Bell, BellRing, ExternalLink, Loader2, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
+import { DesktopNotificationToggle } from '@/components/desktop-notification-toggle'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { useLanguage } from '@/components/language-provider'
 import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
+import { processDesktopAlerts } from '@/lib/desktop-notifications'
 import { formatRelativeTime } from '@/lib/format'
 import { useGlobalRefresh } from '@/lib/global-refresh'
 import {
@@ -20,6 +23,7 @@ import {
 import { classifyStage, issueUrl } from '@/lib/stages'
 
 export function MentionNotifications() {
+  const router = useRouter()
   const { lang } = useLanguage()
   const vi = lang === 'vi'
   const [open, setOpen] = useState(false)
@@ -96,6 +100,35 @@ export function MentionNotifications() {
   }, [unread])
 
   useEffect(() => {
+    if (loading || !seenReady || error) return
+    const allIds = mentions.map((m) => m.id)
+    const unreadAlerts = mentions
+      .filter((m) => !seen.has(m.id))
+      .map((m) => {
+        const snippet = (m.text || m.summary || '').trim()
+        return {
+          id: m.id,
+          title: `@Mention · ${m.key}`,
+          body: `${m.author}: ${snippet.length > 140 ? `${snippet.slice(0, 137)}...` : snippet}`,
+          onClick: () => {
+            router.push(`/my-work?issue=${encodeURIComponent(m.key)}`)
+            window.dispatchEvent(new CustomEvent('dh:open-mention-issue', { detail: { key: m.key } }))
+          },
+        }
+      })
+    processDesktopAlerts('jira', allIds, unreadAlerts, (fresh) => ({
+      title: vi ? `${fresh.length} @mention mới trên JIRA` : `${fresh.length} new JIRA @mentions`,
+      body: fresh
+        .slice(0, 3)
+        .map((x) => x.title.replace(/^@Mention · /, ''))
+        .join(', '),
+      onClick: () => {
+        router.push('/my-work')
+      },
+    }))
+  }, [loading, seenReady, error, mentions, seen, router, vi])
+
+  useEffect(() => {
     return () => {
       setNotificationBadgeCount('jira', 0)
     }
@@ -156,6 +189,7 @@ export function MentionNotifications() {
               </span>
             </div>
           </div>
+          <DesktopNotificationToggle vi={vi} />
           {error && <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">{error}</div>}
           {storageError && (
             <div role="alert" className="border-b px-3 py-2 text-xs text-destructive">

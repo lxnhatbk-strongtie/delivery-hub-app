@@ -20,24 +20,27 @@ function drawPngFavicon(hasUnread: boolean): string | null {
     const ctx = canvas.getContext('2d')
     if (!ctx) return null
 
-    // Rounded square Antigravity blue base
-    const r = 14
-    const pad = 2
-    const w = size - pad * 2
-    ctx.fillStyle = '#1A73E8'
+    // Full-bleed rounded square modern azure-to-indigo gradient
+    const r = 15
+    const w = size
+    const grad = ctx.createLinearGradient(0, 0, w, w)
+    grad.addColorStop(0, '#2B7FFF')
+    grad.addColorStop(0.5, '#1A5EE8')
+    grad.addColorStop(1, '#4338CA')
+    ctx.fillStyle = grad
     ctx.beginPath()
-    ctx.moveTo(pad + r, pad)
-    ctx.arcTo(pad + w, pad, pad + w, pad + w, r)
-    ctx.arcTo(pad + w, pad + w, pad, pad + w, r)
-    ctx.arcTo(pad, pad + w, pad, pad, r)
-    ctx.arcTo(pad, pad, pad + w, pad, r)
+    ctx.moveTo(r, 0)
+    ctx.arcTo(w, 0, w, w, r)
+    ctx.arcTo(w, w, 0, w, r)
+    ctx.arcTo(0, w, 0, 0, r)
+    ctx.arcTo(0, 0, w, 0, r)
     ctx.closePath()
     ctx.fill()
 
-    // White bars matching Delivery Hub icon
-    ctx.fillStyle = '#FFFFFF'
-    const drawBar = (x: number, y: number, bw: number, bh: number) => {
-      const br = 2
+    // Frosted-to-solid white pill bars matching Delivery Hub icon
+    const drawBar = (x: number, y: number, bw: number, bh: number, alpha: number) => {
+      const br = 3
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`
       ctx.beginPath()
       ctx.moveTo(x + br, y)
       ctx.arcTo(x + bw, y, x + bw, y + bh, br)
@@ -47,19 +50,19 @@ function drawPngFavicon(hasUnread: boolean): string | null {
       ctx.closePath()
       ctx.fill()
     }
-    drawBar(12, 38, 10, 15)
-    drawBar(27, 29, 10, 24)
-    drawBar(42, 20, 10, 33)
+    drawBar(13.5, 38, 9.5, 12, 0.56)
+    drawBar(27.25, 30, 9.5, 20, 0.80)
+    drawBar(41, 18, 9.5, 32, 1.0)
 
-    // Checkmark accent
+    // Sleek checkmark accent
     ctx.strokeStyle = '#FFFFFF'
-    ctx.lineWidth = 4
+    ctx.lineWidth = 3.2
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
     ctx.beginPath()
-    ctx.moveTo(13, 27)
-    ctx.lineTo(19.5, 33.5)
-    ctx.lineTo(31, 17.5)
+    ctx.moveTo(14.5, 24)
+    ctx.lineTo(19.75, 29.25)
+    ctx.lineTo(30.5, 16.5)
     ctx.stroke()
 
     // High-contrast red notification dot (crisp even at 16x16 on pinned Edge/Chrome tabs)

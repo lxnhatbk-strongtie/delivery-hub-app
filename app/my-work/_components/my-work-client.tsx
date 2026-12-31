@@ -161,17 +161,29 @@ export function MyWorkClient() {
     let alive = true
     queueMicrotask(() => {
       if (!alive) return
-      const tabParam = new URLSearchParams(window.location.search).get('tab')
+      const params = new URLSearchParams(window.location.search)
+      const tabParam = params.get('tab')
+      const issueParam = params.get('issue')?.trim().toUpperCase()
       if (tabParam === 'focus') setView('focus')
+      if (issueParam) setSelectedKey(issueParam)
       setNow(Date.now())
       void loadAll()
     })
+    const onOpenMention = (e: Event) => {
+      const key = (e as CustomEvent<{ key?: string }>).detail?.key?.trim().toUpperCase()
+      if (!key) return
+      setView('mentions')
+      setSelectedKey(key)
+      void loadMentions()
+    }
     const tick = window.setInterval(() => setNow(Date.now()), 60_000)
+    window.addEventListener('dh:open-mention-issue', onOpenMention)
     return () => {
       alive = false
       window.clearInterval(tick)
+      window.removeEventListener('dh:open-mention-issue', onOpenMention)
     }
-  }, [loadAll])
+  }, [loadAll, loadMentions])
 
   const switchView = (next: WorkView) => {
     setView(next)
