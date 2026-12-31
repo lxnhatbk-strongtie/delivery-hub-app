@@ -11,6 +11,7 @@ export type Mention = {
   author: string
   created: string | null
   text: string
+  mentionedNames?: string[]
 }
 
 export type MentionGroup = {

@@ -3,6 +3,7 @@
 import React from 'react'
 import { AlertCircle, AlertTriangle, CheckCircle2, ExternalLink, Info, Paperclip } from 'lucide-react'
 import { Lang } from '@/components/language-provider'
+import { MentionText } from '@/components/mention-text'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
 
@@ -107,20 +108,30 @@ const STATUS_LOZENGE: Record<string, string> = {
   green: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
 }
 
-function renderNodes(nodes: AdfNode[] | undefined, keyPrefix: string, lang: Lang): React.ReactNode {
+function renderNodes(
+  nodes: AdfNode[] | undefined,
+  keyPrefix: string,
+  lang: Lang,
+  currentUserAccountId?: string | null,
+): React.ReactNode {
   if (!nodes || nodes.length === 0) return null
-  return nodes.map((node, idx) => renderNode(node, `${keyPrefix}-${idx}`, lang))
+  return nodes.map((node, idx) => renderNode(node, `${keyPrefix}-${idx}`, lang, currentUserAccountId))
 }
 
-function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
+function renderNode(
+  node: AdfNode,
+  key: string,
+  lang: Lang,
+  currentUserAccountId?: string | null,
+): React.ReactNode {
   if (!node || typeof node !== 'object') return null
 
   switch (node.type) {
     case 'doc':
-      return <div key={key} className="space-y-2">{renderNodes(node.content, key, lang)}</div>
+      return <div key={key} className="space-y-2">{renderNodes(node.content, key, lang, currentUserAccountId)}</div>
 
     case 'paragraph': {
-      const children = renderNodes(node.content, key, lang)
+      const children = renderNodes(node.content, key, lang, currentUserAccountId)
       if (!children) return <p key={key} className="h-2" />
       return <p key={key} className="leading-relaxed break-words">{children}</p>
     }
@@ -132,24 +143,24 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
         ? 'mt-3 mb-1 font-display text-sm font-semibold text-foreground'
         : 'mt-2.5 mb-1 font-display text-xs font-semibold text-foreground'
       const Tag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
-      return <Tag key={key} className={cls}>{renderNodes(node.content, key, lang)}</Tag>
+      return <Tag key={key} className={cls}>{renderNodes(node.content, key, lang, currentUserAccountId)}</Tag>
     }
 
     case 'bulletList':
-      return <ul key={key} className="list-disc space-y-1 pl-5">{renderNodes(node.content, key, lang)}</ul>
+      return <ul key={key} className="list-disc space-y-1 pl-5">{renderNodes(node.content, key, lang, currentUserAccountId)}</ul>
 
     case 'orderedList': {
       const start = typeof node.attrs?.order === 'number' ? node.attrs.order : undefined
-      return <ol key={key} start={start} className="list-decimal space-y-1 pl-5">{renderNodes(node.content, key, lang)}</ol>
+      return <ol key={key} start={start} className="list-decimal space-y-1 pl-5">{renderNodes(node.content, key, lang, currentUserAccountId)}</ol>
     }
 
     case 'listItem':
-      return <li key={key} className="space-y-1 [&>p]:my-0">{renderNodes(node.content, key, lang)}</li>
+      return <li key={key} className="space-y-1 [&>p]:my-0">{renderNodes(node.content, key, lang, currentUserAccountId)}</li>
 
     case 'blockquote':
       return (
         <blockquote key={key} className="border-l-2 border-primary/50 bg-muted/40 py-1.5 pl-3 pr-2 italic text-muted-foreground space-y-1">
-          {renderNodes(node.content, key, lang)}
+          {renderNodes(node.content, key, lang, currentUserAccountId)}
         </blockquote>
       )
 
@@ -177,7 +188,7 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       return (
         <div key={key} className={cn('flex items-start gap-2 rounded-md border p-2.5', style.cls)}>
           <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <div className="min-w-0 flex-1 space-y-1">{renderNodes(node.content, key, lang)}</div>
+          <div className="min-w-0 flex-1 space-y-1">{renderNodes(node.content, key, lang, currentUserAccountId)}</div>
         </div>
       )
     }
@@ -188,7 +199,7 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       return (
         <details key={key} className="rounded-md border bg-muted/30 px-3 py-2">
           <summary className="cursor-pointer font-medium text-foreground">{title}</summary>
-          <div className="mt-2 space-y-1.5">{renderNodes(node.content, key, lang)}</div>
+          <div className="mt-2 space-y-1.5">{renderNodes(node.content, key, lang, currentUserAccountId)}</div>
         </details>
       )
     }
@@ -197,20 +208,20 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       return (
         <div key={key} className="overflow-x-auto rounded-md border">
           <table className="w-full border-collapse text-left text-[11px]">
-            <tbody>{renderNodes(node.content, key, lang)}</tbody>
+            <tbody>{renderNodes(node.content, key, lang, currentUserAccountId)}</tbody>
           </table>
         </div>
       )
 
     case 'tableRow':
-      return <tr key={key} className="border-b last:border-b-0">{renderNodes(node.content, key, lang)}</tr>
+      return <tr key={key} className="border-b last:border-b-0">{renderNodes(node.content, key, lang, currentUserAccountId)}</tr>
 
     case 'tableHeader': {
       const colSpan = typeof node.attrs?.colspan === 'number' && node.attrs.colspan > 1 ? node.attrs.colspan : undefined
       const rowSpan = typeof node.attrs?.rowspan === 'number' && node.attrs.rowspan > 1 ? node.attrs.rowspan : undefined
       return (
         <th key={key} colSpan={colSpan} rowSpan={rowSpan} className="border-r bg-muted/70 px-2 py-1.5 font-semibold text-foreground last:border-r-0 align-top">
-          {renderNodes(node.content, key, lang)}
+          {renderNodes(node.content, key, lang, currentUserAccountId)}
         </th>
       )
     }
@@ -220,7 +231,7 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       const rowSpan = typeof node.attrs?.rowspan === 'number' && node.attrs.rowspan > 1 ? node.attrs.rowspan : undefined
       return (
         <td key={key} colSpan={colSpan} rowSpan={rowSpan} className="border-r px-2 py-1.5 last:border-r-0 align-top space-y-1">
-          {renderNodes(node.content, key, lang)}
+          {renderNodes(node.content, key, lang, currentUserAccountId)}
         </td>
       )
     }
@@ -230,7 +241,7 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
 
     case 'mediaSingle':
     case 'mediaGroup':
-      return <div key={key} className="flex flex-wrap gap-1.5">{renderNodes(node.content, key, lang)}</div>
+      return <div key={key} className="flex flex-wrap gap-1.5">{renderNodes(node.content, key, lang, currentUserAccountId)}</div>
 
     case 'media': {
       const alt = String(node.attrs?.alt ?? node.attrs?.__fileName ?? '').trim()
@@ -243,18 +254,31 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       )
     }
 
-    case 'text':
-      return <React.Fragment key={key}>{applyMarks(node.text ?? '', node.marks, key)}</React.Fragment>
+    case 'text': {
+      const rawText = node.text ?? ''
+      const skipMentionParse = node.marks?.some((m) => m.type === 'code' || m.type === 'link')
+      const base: React.ReactNode =
+        !skipMentionParse && rawText.includes('@') ? <MentionText text={rawText} variant="pill" /> : rawText
+      return <React.Fragment key={key}>{applyMarks(base, node.marks, key)}</React.Fragment>
+    }
 
     case 'hardBreak':
       return <br key={key} />
 
     case 'mention': {
-      const label = String(node.attrs?.text ?? '@user')
+      const label = String(node.attrs?.text ?? '@user').trim()
+      const mentionId = typeof node.attrs?.id === 'string' ? node.attrs.id : ''
+      const isMe = !!currentUserAccountId && !!mentionId && mentionId === currentUserAccountId
       return (
-        <span key={key} className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+        <strong
+          key={key}
+          className={cn(
+            'rounded px-1 py-[0.5px] font-semibold text-primary',
+            isMe ? 'bg-primary/[0.15]' : 'bg-primary/[0.08]',
+          )}
+        >
           {label.startsWith('@') ? label : `@${label}`}
-        </span>
+        </strong>
       )
     }
 
@@ -305,7 +329,7 @@ function renderNode(node: AdfNode, key: string, lang: Lang): React.ReactNode {
       return <span key={key}>{String(node.attrs?.text ?? node.attrs?.shortName ?? '')}</span>
 
     default:
-      return node.content ? <React.Fragment key={key}>{renderNodes(node.content, key, lang)}</React.Fragment> : null
+      return node.content ? <React.Fragment key={key}>{renderNodes(node.content, key, lang, currentUserAccountId)}</React.Fragment> : null
   }
 }
 
@@ -314,18 +338,24 @@ export function AdfContent({
   fallbackText,
   lang,
   emptyLabel,
+  currentUserAccountId,
 }: {
   content?: AdfNode | string | null
   fallbackText?: string
   lang: Lang
   emptyLabel: string
+  currentUserAccountId?: string | null
 }) {
   if (content && typeof content === 'object' && Array.isArray(content.content) && content.content.length > 0) {
-    return <div className="text-xs text-foreground/90">{renderNode(content, 'adf', lang)}</div>
+    return <div className="text-xs text-foreground/90">{renderNode(content, 'adf', lang, currentUserAccountId)}</div>
   }
   const text = typeof content === 'string' ? content.trim() : (fallbackText ?? '').trim()
   if (text) {
-    return <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90">{text}</div>
+    return (
+      <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground/90">
+        <MentionText text={text} variant="pill" />
+      </div>
+    )
   }
   return <span className="text-xs italic text-muted-foreground">{emptyLabel}</span>
 }

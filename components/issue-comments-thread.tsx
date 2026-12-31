@@ -243,6 +243,7 @@ function CommentCard({
         fallbackText={c.body}
         lang={lang}
         emptyLabel={vi ? '(Trống)' : '(Empty)'}
+        currentUserAccountId={currentUserAccountId}
       />
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {Object.entries(c.reactions ?? {})

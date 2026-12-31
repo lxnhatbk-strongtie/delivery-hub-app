@@ -15,15 +15,53 @@ type MentionComment = {
   updated?: string;
 };
 
-function plainText(value: unknown): string {
-  if (!value) return '';
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join(' ').trim();
-  if (typeof value === 'object') {
-    const node = value as { text?: string; content?: unknown };
-    return [node.text ?? '', plainText(node.content)].filter(Boolean).join(' ').trim();
+function extractMentionNames(value: unknown, out: Set<string>): void {
+  if (!value) return
+  if (Array.isArray(value)) {
+    for (const item of value) extractMentionNames(item, out)
+    return
   }
-  return '';
+  if (typeof value !== 'object') return
+  const node = value as { type?: string; attrs?: { text?: unknown }; content?: unknown }
+  if (node.type === 'mention' && typeof node.attrs?.text === 'string') {
+    const clean = node.attrs.text.trim().replace(/^@+/, '').trim()
+    if (clean) out.add(clean)
+  }
+  extractMentionNames(node.content, out)
+}
+
+function plainText(value: unknown): string {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    return value
+      .map(plainText)
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+([.,!?;:])/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+  if (typeof value === 'object') {
+    const node = value as { type?: string; text?: string; attrs?: Record<string, unknown>; content?: unknown }
+    if (node.type === 'mention') {
+      const raw = typeof node.attrs?.text === 'string' ? node.attrs.text.trim() : ''
+      if (!raw) return ''
+      return raw.startsWith('@') ? raw : `@${raw}`
+    }
+    if (node.type === 'emoji') {
+      const raw = typeof node.attrs?.text === 'string' ? node.attrs.text : typeof node.attrs?.shortName === 'string' ? node.attrs.shortName : ''
+      return raw.trim()
+    }
+    if (node.type === 'inlineCard' || node.type === 'blockCard') {
+      const url = typeof node.attrs?.url === 'string' ? node.attrs.url.trim() : ''
+      const m = /\/browse\/([A-Z][A-Z0-9_]*-\d+)/i.exec(url)
+      return m?.[1] ? m[1].toUpperCase() : url
+    }
+    if (node.type === 'hardBreak') return ' '
+    return [node.text ?? '', plainText(node.content)].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+  }
+  return ''
 }
 
 function findMentions(value: unknown, accountId: string): boolean {
@@ -78,20 +116,26 @@ export async function GET() {
           if (comment.author?.accountId === accountId) return false;
           return findMentions(comment.body, accountId);
         })
-        .map((comment) => ({
-          id: comment.id,
-          parentId: extractCommentParentId(comment),
-          replyCount: replyCounts.get(String(comment.id)) ?? 0,
-          key,
-          summary: issue.fields?.summary ?? key,
-          status: issue.fields?.status?.name ?? '',
-          statusCategory: issue.fields?.status?.statusCategory?.key ?? '',
-          issueType: issue.fields?.issuetype?.name ?? '',
-          project: issue.fields?.project?.key ?? '',
-          author: comment.author?.displayName ?? 'JIRA user',
-          created: comment.created ?? comment.updated ?? null,
-          text: renderedText(comment.renderedBody) || plainText(comment.body),
-        }));
+        .map((comment) => {
+          const nameSet = new Set<string>()
+          extractMentionNames(comment.body, nameSet)
+          const adfText = plainText(comment.body)
+          return {
+            id: comment.id,
+            parentId: extractCommentParentId(comment),
+            replyCount: replyCounts.get(String(comment.id)) ?? 0,
+            key,
+            summary: issue.fields?.summary ?? key,
+            status: issue.fields?.status?.name ?? '',
+            statusCategory: issue.fields?.status?.statusCategory?.key ?? '',
+            issueType: issue.fields?.issuetype?.name ?? '',
+            project: issue.fields?.project?.key ?? '',
+            author: comment.author?.displayName ?? 'JIRA user',
+            created: comment.created ?? comment.updated ?? null,
+            text: adfText || renderedText(comment.renderedBody),
+            mentionedNames: Array.from(nameSet),
+          }
+        });
     });
 
     const flat = mentions

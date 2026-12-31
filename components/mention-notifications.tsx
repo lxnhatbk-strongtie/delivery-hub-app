@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { DesktopNotificationToggle } from '@/components/desktop-notification-toggle'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { useLanguage } from '@/components/language-provider'
+import { MentionText } from '@/components/mention-text'
 import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
 import { setNotificationBadgeCount } from '@/lib/app-badge'
@@ -234,7 +235,8 @@ export function MentionNotifications() {
                       </div>
                     </div>
                     <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      <span className="font-medium text-foreground">{mention.author}</span> {vi ? 'đã mention bạn' : 'mentioned you'}: {mention.text}
+                      <span className="font-medium text-foreground">{mention.author}</span> {vi ? 'đã mention bạn' : 'mentioned you'}:{' '}
+                      <MentionText text={mention.text} mentionedNames={mention.mentionedNames} />
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       {mention.status && <StageBadge stage={classifyStage(mention.status, mention.statusCategory)} status={mention.status} lang={lang} />}

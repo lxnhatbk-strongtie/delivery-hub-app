@@ -25,6 +25,7 @@ import { useGlobalRefresh } from '@/lib/global-refresh'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { StageBadge, TypeIcon } from '@/components/issue-badges'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
+import { MentionText } from '@/components/mention-text'
 import {
   IssueCommentForm,
   IssueCommentsList,
@@ -593,7 +594,8 @@ export function MyWorkClient() {
                                 </span>
                               </div>
                               <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                                <span className="font-medium text-foreground">{m.author}:</span> {m.text}
+                                <span className="font-medium text-foreground">{m.author}:</span>{' '}
+                                <MentionText text={m.text} mentionedNames={m.mentionedNames} />
                               </p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 {m.status && (
@@ -812,6 +814,7 @@ export function MyWorkClient() {
                               fallbackText={detail.description}
                               lang={lang}
                               emptyLabel={vi ? 'Không có mô tả.' : 'No description.'}
+                              currentUserAccountId={detail.currentUserAccountId}
                             />
                           </div>
                         </details>

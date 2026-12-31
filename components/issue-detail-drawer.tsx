@@ -343,6 +343,7 @@ export function IssueDetailDrawer({
                     fallbackText={data.description}
                     lang={lang}
                     emptyLabel={vi ? 'Không có mô tả.' : 'No description.'}
+                    currentUserAccountId={data.currentUserAccountId}
                   />
                 </div>
               </div>

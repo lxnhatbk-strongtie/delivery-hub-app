@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowRight, AtSign, CheckCheck, Crosshair, Loader2, Mail, MailOpen } from 'lucide-react'
 import type { Lang } from '@/components/language-provider'
 import { TypeIcon } from '@/components/issue-badges'
+import { MentionText } from '@/components/mention-text'
 import { useMentionSeen } from '@/components/use-mention-seen'
 import { fetchJson } from '@/lib/api-client'
 import {
@@ -219,7 +220,7 @@ export function UnreadMentionsStrip({
                       <span className={cn(unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80')}>
                         {m.author}:
                       </span>{' '}
-                      {m.text || m.summary}
+                      <MentionText text={m.text || m.summary} mentionedNames={m.mentionedNames} />
                     </span>
                     {group.count > 1 && (
                       <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
