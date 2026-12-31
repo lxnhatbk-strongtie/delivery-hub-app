@@ -514,7 +514,7 @@ export function MyWorkClient() {
                   ))}
                 </select>
               )}
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={q}
@@ -525,7 +525,7 @@ export function MyWorkClient() {
                       ? (vi ? 'Tìm mã issue, tiêu đề, người nhắc...' : 'Search key, summary, author...')
                       : (vi ? 'Tìm mã issue, tiêu đề, trạng thái...' : 'Search key, summary, status...')
                   }
-                  className="h-9 w-64 pl-8 text-xs sm:w-72"
+                  className="h-10 w-full pl-8 text-base sm:h-9 sm:w-72 sm:text-xs"
                 />
               </div>
             </div>
@@ -559,7 +559,7 @@ export function MyWorkClient() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="flex max-h-[calc(100vh-270px)] flex-col overflow-y-auto rounded-lg border bg-card shadow-sm lg:col-span-5">
+              <div className="flex flex-col rounded-lg border bg-card shadow-sm lg:col-span-5 lg:max-h-[calc(100vh-270px)] lg:overflow-y-auto">
                 <ul className="divide-y">
                   {view === 'mentions' ? (
                     filteredGroups.map((group) => {
@@ -572,10 +572,11 @@ export function MyWorkClient() {
                           key={group.key}
                           className={cn(
                             'group relative transition-colors',
-                            isSelected ? 'bg-primary/10' : isUnread ? 'bg-primary/[0.03] hover:bg-accent/60' : 'hover:bg-accent/60',
+                            isSelected ? 'lg:bg-primary/10' : '',
+                            isUnread ? 'bg-primary/[0.03] hover:bg-accent/60' : 'hover:bg-accent/60',
                           )}
                         >
-                          {isSelected && <span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />}
+                          {isSelected && <span className="hidden lg:block lg:absolute lg:inset-y-0 lg:left-0 lg:w-[3px] lg:bg-primary" />}
                           <div className="flex items-start gap-2.5 p-3.5">
                             <span
                               className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', isUnread ? 'bg-primary' : 'bg-transparent')}
@@ -588,13 +589,13 @@ export function MyWorkClient() {
                             >
                               <div className="flex items-center gap-1.5 text-xs">
                                 <TypeIcon type={m.issueType} />
-                                <span className="font-mono font-semibold text-primary">{m.key}</span>
+                                <span className="shrink-0 font-mono font-semibold text-primary">{m.key}</span>
                                 <span className={cn('truncate', isUnread ? 'font-semibold text-foreground' : 'font-medium text-foreground/90')}>
                                   {m.summary}
                                 </span>
                               </div>
-                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                                <span className="font-medium text-foreground">{m.author}:</span>{' '}
+                              <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-muted-foreground sm:line-clamp-2">
+                                <span className="font-semibold text-foreground">{m.author}:</span>{' '}
                                 <MentionText text={m.text} mentionedNames={m.mentionedNames} />
                               </p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -621,9 +622,9 @@ export function MyWorkClient() {
                                 onClick={() => toggleGroupRead(group)}
                                 title={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
                                 aria-label={isUnread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
-                                className="rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground opacity-80 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 sm:h-6 sm:w-6"
                               >
-                                {isUnread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                                {isUnread ? <MailOpen className="h-4 w-4 sm:h-3.5 sm:w-3.5" /> : <Mail className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
                               </button>
                               {baseUrl && (
                                 <a
@@ -632,9 +633,9 @@ export function MyWorkClient() {
                                   rel="noopener noreferrer"
                                   title={vi ? 'Mở trên JIRA' : 'Open in JIRA'}
                                   aria-label={vi ? `Mở ${m.key} trên JIRA` : `Open ${m.key} in JIRA`}
-                                  className="rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground opacity-75 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100 sm:h-6 sm:w-6"
                                 >
-                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  <ExternalLink className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                 </a>
                               )}
                             </div>

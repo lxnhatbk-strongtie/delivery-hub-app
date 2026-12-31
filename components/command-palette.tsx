@@ -1,6 +1,7 @@
 'use client'
 
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { useTheme } from 'next-themes'
 import {
@@ -484,7 +485,7 @@ export function CommandPalette() {
         </kbd>
       </button>
 
-      {open && (
+      {open && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 pt-[max(env(safe-area-inset-top),0.75rem)] backdrop-blur-sm sm:px-4 sm:pt-[12vh]"
           onClick={closePalette}
@@ -629,7 +630,8 @@ export function CommandPalette() {
               <span>{vi ? 'Mẹo: gõ từ khóa, số ticket hoặc dán link JIRA' : 'Tip: type keyword, ticket #, or paste JIRA URL'}</span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <IssueDetailDrawer

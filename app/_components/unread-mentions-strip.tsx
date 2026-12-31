@@ -193,7 +193,7 @@ export function UnreadMentionsStrip({
               const m = group.latest
               const unread = ready && isMentionGroupUnread(group, seen)
               return (
-                <li key={group.key} className="group flex items-center gap-1 rounded-md transition-colors hover:bg-accent">
+                <li key={group.key} className="group flex items-start gap-1 rounded-md transition-colors hover:bg-accent sm:items-center">
                   <button
                     type="button"
                     onClick={() => {
@@ -203,27 +203,49 @@ export function UnreadMentionsStrip({
                         siblingKeys: topMentionKeys,
                       })
                     }}
-                    className="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left text-xs focus:outline-none"
+                    className="flex min-w-0 flex-1 flex-col gap-1 px-2 py-2.5 text-left text-xs focus:outline-none sm:flex-row sm:items-center sm:gap-2.5 sm:py-2"
                   >
-                    <span
-                      className={cn(
-                        'h-2 w-2 shrink-0 rounded-full',
-                        unread ? 'bg-primary' : 'bg-muted-foreground/25',
+                    <div className="flex min-w-0 items-center gap-2 sm:contents">
+                      <span
+                        className={cn(
+                          'h-2 w-2 shrink-0 rounded-full',
+                          unread ? 'bg-primary' : 'bg-muted-foreground/25',
+                        )}
+                        aria-label={unread ? (vi ? 'Chưa đọc' : 'Unread') : (vi ? 'Đã đọc' : 'Read')}
+                      />
+                      <span className="shrink-0"><TypeIcon type={m.issueType} /></span>
+                      <span className={cn('shrink-0 font-mono font-semibold', unread ? 'text-primary' : 'text-foreground/80')}>
+                        {m.key}
+                      </span>
+                      {group.count > 1 && (
+                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:hidden">
+                          ×{group.count}
+                        </span>
                       )}
-                      aria-label={unread ? (vi ? 'Chưa đọc' : 'Unread') : (vi ? 'Đã đọc' : 'Read')}
-                    />
-                    <span className="shrink-0"><TypeIcon type={m.issueType} /></span>
-                    <span className={cn('shrink-0 font-mono font-semibold', unread ? 'text-primary' : 'text-foreground/80')}>
-                      {m.key}
-                    </span>
-                    <span className={cn('min-w-0 flex-1 truncate', unread ? 'text-foreground' : 'text-muted-foreground')}>
+                      {m.status && (
+                        <span
+                          className={cn(
+                            'truncate rounded border px-1.5 py-0.5 text-[10px] font-medium sm:hidden',
+                            statusColor(m.status, m.statusCategory),
+                          )}
+                        >
+                          {m.status}
+                        </span>
+                      )}
+                      {m.created && (
+                        <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground sm:hidden">
+                          {formatRelative(m.created, lang)}
+                        </span>
+                      )}
+                    </div>
+                    <span className={cn('line-clamp-2 min-w-0 flex-1 leading-relaxed sm:line-clamp-1 sm:truncate', unread ? 'text-foreground' : 'text-muted-foreground')}>
                       <span className={cn(unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/80')}>
                         {m.author}:
                       </span>{' '}
                       <MentionText text={m.text || m.summary} mentionedNames={m.mentionedNames} />
                     </span>
                     {group.count > 1 && (
-                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      <span className="hidden shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
                         ×{group.count}
                       </span>
                     )}
@@ -238,7 +260,7 @@ export function UnreadMentionsStrip({
                       </span>
                     )}
                     {m.created && (
-                      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
                         {formatRelative(m.created, lang)}
                       </span>
                     )}
@@ -249,9 +271,9 @@ export function UnreadMentionsStrip({
                     onClick={() => toggleGroupRead(group)}
                     title={unread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
                     aria-label={unread ? (vi ? 'Đánh dấu đã đọc' : 'Mark as read') : (vi ? 'Đánh dấu chưa đọc' : 'Mark as unread')}
-                    className="mr-1 shrink-0 rounded p-1 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-30"
+                    className="mr-1 mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-75 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 disabled:opacity-30 sm:mt-0 sm:h-6 sm:w-6 sm:opacity-60"
                   >
-                    {unread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                    {unread ? <MailOpen className="h-4 w-4 sm:h-3.5 sm:w-3.5" /> : <Mail className="h-4 w-4 sm:h-3.5 sm:w-3.5" />}
                   </button>
                 </li>
               )
@@ -280,11 +302,28 @@ export function UnreadMentionsStrip({
                   type="button"
                   onClick={() => onOpenIssue(issue.key, { siblingKeys: topFocusKeys })}
                   title={actionText ? `${issue.summary} — ${actionText}` : issue.summary}
-                  className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left text-xs transition-colors hover:bg-accent"
+                  className="flex w-full flex-col gap-1 rounded-md px-2 py-2.5 text-left text-xs transition-colors hover:bg-accent sm:flex-row sm:items-center sm:gap-2.5 sm:py-2"
                 >
-                  <span className="shrink-0"><TypeIcon type={issue.issueType} /></span>
-                  <span className="shrink-0 font-mono font-semibold text-primary">{issue.key}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-2 sm:contents">
+                    <span className="shrink-0"><TypeIcon type={issue.issueType} /></span>
+                    <span className="shrink-0 font-mono font-semibold text-primary">{issue.key}</span>
+                    {issue.status && (
+                      <span
+                        className={cn(
+                          'truncate rounded border px-1.5 py-0.5 text-[10px] font-medium sm:hidden',
+                          statusColor(issue.status, issue.statusCategory),
+                        )}
+                      >
+                        {issue.status}
+                      </span>
+                    )}
+                    {timeRef && (
+                      <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground sm:hidden">
+                        {formatRelative(timeRef, lang)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="line-clamp-2 min-w-0 flex-1 leading-relaxed text-muted-foreground sm:line-clamp-1 sm:truncate">
                     <span className="font-medium text-foreground">{issue.summary}</span>
                     {actionText && (
                       <span>
@@ -304,7 +343,7 @@ export function UnreadMentionsStrip({
                     </span>
                   )}
                   {timeRef && (
-                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                    <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
                       {formatRelative(timeRef, lang)}
                     </span>
                   )}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, MessageSquare, RefreshCw, User, X } from 'lucide-react'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
 import {
@@ -166,7 +167,7 @@ export function IssueDetailDrawer({
     }
   }
 
-  return (
+  const drawer = (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
         className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
@@ -417,4 +418,6 @@ export function IssueDetailDrawer({
       </aside>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(drawer, document.body) : null
 }
