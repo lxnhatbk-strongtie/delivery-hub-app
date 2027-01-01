@@ -170,7 +170,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
             <span className="truncate">{vi ? 'Hoàn thành & Focus' : 'Completion & Focus'}</span>
           </h2>
           {data && (
-            <span className="hidden rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-flex">
+            <span className="hidden rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground sm:inline-flex">
               W{data.period.isoWeek} · {shortDate(data.period.start)}–{shortDate(data.period.end)}
             </span>
           )}
@@ -255,7 +255,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
       </div>
 
       {data && (
-        <div className="mb-2 text-[10px] font-mono text-muted-foreground sm:hidden">
+        <div className="mb-2 text-[11px] font-mono text-muted-foreground sm:hidden">
           W{data.period.isoWeek} · {shortDate(data.period.start)}–{shortDate(data.period.end)}
         </div>
       )}
@@ -285,7 +285,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
               title={vi ? 'Bấm để xem báo cáo tuần của dự án này' : 'Click to open weekly report for this project'}
             >
               <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex items-center gap-1 text-[10px] font-medium text-emerald-700 sm:text-[11px] dark:text-emerald-400">
+                <div className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
                   <Trophy className="h-3 w-3 shrink-0" />
                   <span className="truncate">{vi ? 'Hoàn thành nhất' : 'Most Completed'}</span>
                 </div>
@@ -295,7 +295,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                       <span className="truncate font-mono text-sm font-bold text-foreground group-hover:text-emerald-700 dark:group-hover:text-emerald-400">
                         {data.topCompleted.keys.join(', ')}
                       </span>
-                      <span className="font-mono text-base font-bold leading-none text-emerald-600 sm:hidden dark:text-emerald-400">
+                      <span className="font-mono text-lg font-bold leading-none text-emerald-600 sm:hidden dark:text-emerald-400">
                         {data.topCompleted.sharePct}%
                       </span>
                       {data.topCompleted.keys.length === 1 && topCompletedLead && topCompletedLead.name !== topCompletedLead.key && (
@@ -304,7 +304,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                    <p className="truncate text-[11px] text-muted-foreground">
                       {topCompletedLead?.releaseGain && data.topCompleted.keys.length === 1
                         ? `${topCompletedLead.releaseGain.name} +${topCompletedLead.releaseGain.gainPct}% (${topCompletedLead.releaseGain.currentPct}%)`
                         : `${data.topCompleted.done}/${data.totalDone} ${vi ? 'ticket xong' : 'done'}`}
@@ -321,7 +321,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                   <div className="font-mono text-lg font-bold leading-none text-emerald-600 dark:text-emerald-400">
                     {data.topCompleted.sharePct}%
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                  <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                     {data.topCompleted.done}/{data.totalDone} {vi ? 'xong' : 'done'}
                   </div>
                 </div>
@@ -336,13 +336,13 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
             >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center justify-between gap-1">
-                  <div className="flex min-w-0 items-center gap-1 text-[10px] font-medium text-blue-700 sm:text-[11px] dark:text-blue-400">
+                  <div className="flex min-w-0 items-center gap-1 text-[11px] font-medium text-blue-700 dark:text-blue-400">
                     <Flame className="h-3 w-3 shrink-0" />
                     <span className="truncate">{vi ? 'Focus nhiều nhất' : 'Most Focused'}</span>
                   </div>
                   {topFocusedSlow && (
                     <span
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1 py-px text-[9px] font-semibold text-amber-700 sm:text-[10px] dark:text-amber-400"
+                      className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1 py-px text-[11px] font-semibold text-amber-700 dark:text-amber-400"
                       title={
                         vi
                           ? `Hoạt động cao (${topFocusedLead?.focusCount}) nhưng tỷ lệ chốt thấp (${topFocusedLead?.closeRatePct}%)`
@@ -360,7 +360,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                       <span className="truncate font-mono text-sm font-bold text-foreground group-hover:text-blue-700 dark:group-hover:text-blue-400">
                         {data.topFocused.keys.join(', ')}
                       </span>
-                      <span className="font-mono text-base font-bold leading-none text-blue-600 sm:hidden dark:text-blue-400">
+                      <span className="font-mono text-lg font-bold leading-none text-blue-600 sm:hidden dark:text-blue-400">
                         {data.topFocused.sharePct}%
                       </span>
                       {data.topFocused.keys.length === 1 && topFocusedLead && topFocusedLead.name !== topFocusedLead.key && (
@@ -369,7 +369,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                         </span>
                       )}
                     </div>
-                    <p className="truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                    <p className="truncate text-[11px] text-muted-foreground">
                       {topFocusedLead && data.topFocused.keys.length === 1
                         ? vi
                           ? `${topFocusedLead.done} xong · ${topFocusedLead.moved} đẩy · ${topFocusedLead.created} mới`
@@ -388,7 +388,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                   <div className="font-mono text-lg font-bold leading-none text-blue-600 dark:text-blue-400">
                     {data.topFocused.sharePct}%
                   </div>
-                  <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                  <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                     {data.topFocused.focusCount}/{data.totalFocus} {vi ? 'ticket' : 'issues'}
                   </div>
                 </div>
@@ -508,7 +508,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                           <span className="font-mono font-bold text-foreground group-hover:text-primary">{p.key}</span>
                           {slow && (
                             <span
-                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1 py-px text-[9px] font-semibold text-amber-700 dark:text-amber-400"
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1 py-px text-[11px] font-semibold text-amber-700 dark:text-amber-400"
                               title={
                                 vi
                                   ? `${p.focusCount} ticket hoạt động nhưng chỉ chốt ${p.closeRatePct}%`
@@ -525,7 +525,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                         </div>
                         <div className="flex shrink-0 items-baseline gap-1 font-mono">
                           <span className="text-xs font-bold text-foreground">{primaryPct}%</span>
-                          <span className="text-[10px] text-muted-foreground">({primaryVal})</span>
+                          <span className="text-[11px] text-muted-foreground">({primaryVal})</span>
                         </div>
                       </div>
 
@@ -536,7 +536,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                         />
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
                         {effectiveMetric === 'done' ? (
                           <>
                             <span>
@@ -588,7 +588,7 @@ export function WeeklyFocusCard({ lang }: { lang: Lang }) {
                       key={p.key}
                       href={`/projects/${encodeURIComponent(p.key)}`}
                       title={p.name}
-                      className="rounded-md border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                      className="rounded-md border bg-muted/40 px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                     >
                       {p.key}
                     </Link>

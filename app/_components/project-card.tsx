@@ -79,7 +79,7 @@ function VersionReleasePill({
 
   if (version.released) {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
         <CheckCircle2 className="h-2.5 w-2.5" />
         {vi ? 'Đã release' : 'Released'}
         {version.releaseDate ? ` · ${fmtVN(version.releaseDate).slice(0, 5)}` : ''}
@@ -115,7 +115,7 @@ function VersionReleasePill({
   return (
     <span
       title={`${vi ? 'Ngày release' : 'Release date'}: ${fmtVN(version.releaseDate)}`}
-      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium', tone)}
+      className={cn('inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium', tone)}
     >
       <Calendar className="h-2.5 w-2.5" />
       {shortDate} · {suffix}
@@ -242,7 +242,7 @@ function CompactStageSummary({ counts, total, lang }: { counts: StageCounts; tot
               <span className={cn('font-mono text-sm font-bold leading-none', b.count === 0 ? 'text-muted-foreground/45' : b.text)}>
                 {b.count.toLocaleString(locale)}
               </span>
-              <span className="font-mono text-[10px] text-muted-foreground">{pctOf(b.count, total)}%</span>
+              <span className="font-mono text-[11px] text-muted-foreground">{pctOf(b.count, total)}%</span>
             </div>
           </div>
         ))}
@@ -361,7 +361,7 @@ export function ProjectCard({
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{vi ? 'Tiến độ Done' : 'Done'}</span>
                 {activeStats.overdue > 0 && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                     <AlertTriangle className="h-2.5 w-2.5" />
                     {activeStats.overdue} {vi ? 'trễ' : 'late'}
                   </span>
@@ -369,7 +369,7 @@ export function ProjectCard({
                 {activeStats.doneWeek > 0 && (
                   <span
                     title={vi ? 'Số issue hoàn thành trong 7 ngày qua' : 'Issues completed in the last 7 days'}
-                    className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                    className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
                   >
                     <TrendingUp className="h-2.5 w-2.5" />+{activeStats.doneWeek} {vi ? 'tuần này' : '7d'}
                   </span>
@@ -482,7 +482,7 @@ export function ProjectListRow({
           <Star className={cn('h-3.5 w-3.5', pinned && 'fill-amber-400 text-amber-400')} />
         </button>
         <Link href={overviewHref} className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-primary">
             {project.key}
           </span>
           <div className="min-w-0">
@@ -527,22 +527,22 @@ export function ProjectListRow({
             </Link>
             <div className="flex shrink-0 items-center gap-1.5">
               {activeStats.overdue > 0 ? (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                   <AlertTriangle className="h-2.5 w-2.5" />
                   {activeStats.overdue}
                 </span>
               ) : (
-                <span className="hidden w-8 text-center font-mono text-[10px] text-muted-foreground/45 sm:inline">0</span>
+                <span className="hidden w-8 text-center font-mono text-[11px] text-muted-foreground/45 sm:inline">0</span>
               )}
               {activeStats.doneWeek > 0 ? (
                 <span
                   title={vi ? 'Hoàn thành 7 ngày qua' : 'Completed in last 7 days'}
-                  className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                  className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
                 >
                   +{activeStats.doneWeek}
                 </span>
               ) : (
-                <span className="hidden w-8 text-center font-mono text-[10px] text-muted-foreground/45 sm:inline">0</span>
+                <span className="hidden w-8 text-center font-mono text-[11px] text-muted-foreground/45 sm:inline">0</span>
               )}
             </div>
           </>

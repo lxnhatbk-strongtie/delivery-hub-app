@@ -408,7 +408,7 @@ export function HomeClient() {
                     {tabCount !== null && tabCount > 0 && (
                       <span
                         className={cn(
-                          'rounded-full px-1.5 font-mono text-[10px]',
+                          'rounded-full px-1.5 font-mono text-[11px]',
                           active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground',
                         )}
                       >
@@ -434,7 +434,7 @@ export function HomeClient() {
               >
                 <AlertTriangle className="h-3 w-3 text-rose-500" />
                 <span>{vi ? 'Có quá hạn' : 'Has overdue'}</span>
-                <span className="rounded-full bg-rose-500/15 px-1.5 font-mono text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                <span className="rounded-full bg-rose-500/15 px-1.5 font-mono text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                   {portfolioSummary.overdueProjects}
                 </span>
               </button>

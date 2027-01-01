@@ -125,7 +125,7 @@ export function UnreadMentionsStrip({
             <AtSign className={cn('h-3.5 w-3.5', tab === 'mentions' ? 'text-primary' : 'opacity-75')} />
             <span>@Mentions</span>
             {unreadCount > 0 && (
-              <span className="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-primary-foreground">
+              <span className="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-primary-foreground">
                 {unreadCount}
               </span>
             )}
@@ -145,7 +145,7 @@ export function UnreadMentionsStrip({
             <Crosshair className={cn('h-3.5 w-3.5', tab === 'focus' ? 'text-primary' : 'opacity-75')} />
             <span>Recent Tickets</span>
             {activeFocusCount > 0 && (
-              <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-foreground">
+              <span className="rounded-full bg-muted-foreground/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-foreground">
                 {activeFocusCount}
               </span>
             )}
@@ -218,14 +218,14 @@ export function UnreadMentionsStrip({
                         {m.key}
                       </span>
                       {group.count > 1 && (
-                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:hidden">
+                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground sm:hidden">
                           ×{group.count}
                         </span>
                       )}
                       {m.status && (
                         <span
                           className={cn(
-                            'truncate rounded border px-1.5 py-0.5 text-[10px] font-medium sm:hidden',
+                            'truncate rounded border px-1.5 py-0.5 text-[11px] font-medium sm:hidden',
                             statusColor(m.status, m.statusCategory),
                           )}
                         >
@@ -233,7 +233,7 @@ export function UnreadMentionsStrip({
                         </span>
                       )}
                       {m.created && (
-                        <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground sm:hidden">
+                        <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground sm:hidden">
                           {formatRelative(m.created, lang)}
                         </span>
                       )}
@@ -245,14 +245,14 @@ export function UnreadMentionsStrip({
                       <MentionText text={m.text || m.summary} mentionedNames={m.mentionedNames} />
                     </span>
                     {group.count > 1 && (
-                      <span className="hidden shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
+                      <span className="hidden shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline">
                         ×{group.count}
                       </span>
                     )}
                     {m.status && (
                       <span
                         className={cn(
-                          'hidden shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium sm:inline',
+                          'hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium sm:inline',
                           statusColor(m.status, m.statusCategory),
                         )}
                       >
@@ -260,7 +260,7 @@ export function UnreadMentionsStrip({
                       </span>
                     )}
                     {m.created && (
-                      <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
+                      <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
                         {formatRelative(m.created, lang)}
                       </span>
                     )}
@@ -310,7 +310,7 @@ export function UnreadMentionsStrip({
                     {issue.status && (
                       <span
                         className={cn(
-                          'truncate rounded border px-1.5 py-0.5 text-[10px] font-medium sm:hidden',
+                          'truncate rounded border px-1.5 py-0.5 text-[11px] font-medium sm:hidden',
                           statusColor(issue.status, issue.statusCategory),
                         )}
                       >
@@ -318,7 +318,7 @@ export function UnreadMentionsStrip({
                       </span>
                     )}
                     {timeRef && (
-                      <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground sm:hidden">
+                      <span className="ml-auto shrink-0 font-mono text-[11px] text-muted-foreground sm:hidden">
                         {formatRelative(timeRef, lang)}
                       </span>
                     )}
@@ -335,7 +335,7 @@ export function UnreadMentionsStrip({
                   {issue.status && (
                     <span
                       className={cn(
-                        'hidden shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium sm:inline',
+                        'hidden shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium sm:inline',
                         statusColor(issue.status, issue.statusCategory),
                       )}
                     >
@@ -343,7 +343,7 @@ export function UnreadMentionsStrip({
                     </span>
                   )}
                   {timeRef && (
-                    <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
+                    <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
                       {formatRelative(timeRef, lang)}
                     </span>
                   )}

@@ -184,13 +184,13 @@ export function ReleaseDrawer({
                           <div className="flex items-center gap-1.5 text-xs">
                             <span className="font-mono font-semibold text-primary">{i.key}</span>
                             {i.blocked && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-red-500/15 px-1 text-[10px] font-semibold text-red-600 dark:text-red-400">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-red-500/15 px-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
                                 <AlertTriangle className="h-2.5 w-2.5" />
                                 {vi ? 'Bị chặn' : 'Blocked'}
                               </span>
                             )}
                             {i.overdue && (
-                              <span className="rounded bg-orange-500/15 px-1 text-[10px] font-semibold text-orange-600 dark:text-orange-400">
+                              <span className="rounded bg-orange-500/15 px-1 text-[11px] font-semibold text-orange-600 dark:text-orange-400">
                                 {vi ? 'Quá hạn' : 'Overdue'} {fmtVN(i.dueDate)}
                               </span>
                             )}
