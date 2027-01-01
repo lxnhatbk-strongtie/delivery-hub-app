@@ -142,6 +142,7 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
                   >
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', style.dot)} />
                     <span className="font-bold text-primary">{r.project} {r.version}</span>
+                    {r.lead && <span className="max-w-[9rem] truncate text-muted-foreground">· {shortName(r.lead)}</span>}
                     <span className="font-mono text-[11px] text-muted-foreground">{pct === null ? '—' : `${pct}%`}</span>
                     {flagged > 0 && (
                       <span className="rounded bg-red-500/15 px-1 font-mono text-[11px] font-semibold text-red-600 dark:text-red-400">⚠{flagged}</span>
@@ -245,4 +246,10 @@ function Controls({
       </button>
     </>
   )
+}
+
+// Compact display name: given name (last word) for Vietnamese-style names, full text when single word.
+function shortName(full: string): string {
+  const parts = full.trim().split(/\s+/).filter(Boolean)
+  return parts.length <= 1 ? full.trim() : parts[parts.length - 1]
 }
