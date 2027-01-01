@@ -166,7 +166,7 @@ function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boo
             {m.projects.length === 0 ? (
               <span className="text-xs text-muted-foreground">{vi ? 'Không có dự án nào có version đang hoạt động' : 'No projects with an active version'}</span>
             ) : (
-              <ul className="space-y-1">
+              <ul className="space-y-1.5">
                 {m.projects.map((p) => {
                   const href = p.version
                     ? `/report?mode=release&rel=${encodeURIComponent(`${p.key}::${p.version.name}`)}`
@@ -175,7 +175,7 @@ function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boo
                     <li key={p.key} className="text-xs">
                       <Link
                         href={href}
-                        className="group flex items-center gap-2 rounded px-1 py-0.5 transition-colors hover:bg-accent"
+                        className="group flex flex-wrap items-center gap-x-2 gap-y-1 rounded px-1.5 py-1 transition-colors hover:bg-accent"
                         title={vi ? `Mở báo cáo ${p.key}${p.version ? ` · ${p.version.name}` : ''}` : `Open report ${p.key}${p.version ? ` · ${p.version.name}` : ''}`}
                       >
                         <span className="shrink-0 rounded border bg-background px-1.5 py-0.5 font-mono font-semibold group-hover:border-primary group-hover:text-primary">{p.key}</span>
@@ -186,9 +186,9 @@ function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boo
                           const d = v.releaseDate ? daysUntil(v.releaseDate, today) : null
                           const tone = d === null ? '' : d < 0 ? 'text-red-600 dark:text-red-400' : d <= 7 ? 'text-orange-600 dark:text-orange-400' : 'text-muted-foreground'
                           return (
-                            <span className="flex shrink-0 items-center gap-1.5">
+                            <span className="flex shrink-0 flex-wrap items-center gap-1.5">
                               <span className="rounded bg-muted px-1.5 py-0.5 font-medium group-hover:bg-primary/10 group-hover:text-primary">{v.name}</span>
-                              {v.releaseDate && d !== null && <span className={cn('tabular-nums', tone)} title={v.releaseDate}>{fmtVN(v.releaseDate)} · {d < 0 ? (vi ? `trễ ${-d} ngày` : `${-d}d late`) : d === 0 ? (vi ? 'hôm nay' : 'today') : (vi ? `${d} ngày` : `${d}d`)}</span>}
+                              {v.releaseDate && d !== null && <span className={cn('text-[11px] tabular-nums', tone)} title={v.releaseDate}>{fmtVN(v.releaseDate)} · {d < 0 ? (vi ? `trễ ${-d} ngày` : `${-d}d late`) : d === 0 ? (vi ? 'hôm nay' : 'today') : (vi ? `${d} ngày` : `${d}d`)}</span>}
                             </span>
                           )
                         })()}
@@ -207,21 +207,16 @@ function Card({ m, vi, now, today, baseUrl, onOpenDetail }: { m: Member; vi: boo
               </div>
               <ul className="space-y-1.5">
                 {m.current.map((c) => (
-                  <li key={c.key} className="group/item flex items-start gap-1.5 text-xs">
-                    <span className="flex shrink-0 items-center gap-0.5 pt-0.5">
-                      {baseUrl ? <IssueKeyLink baseUrl={baseUrl} issueKey={c.key} /> : <span className="font-mono font-semibold text-primary">{c.key}</span>}
-                      <button
-                        type="button"
-                        onClick={() => onOpenDetail(c.key)}
-                        title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
-                        aria-label={vi ? `Xem chi tiết ${c.key}` : `View details ${c.key}`}
-                        className="no-print rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover/item:opacity-100"
-                      >
-                        <PanelRightOpen className="h-3 w-3" />
-                      </button>
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-foreground/90" title={c.summary}>{c.summary}</span>
-                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{c.status}</span>
+                  <li key={c.key} className="group/item">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(c.key)}
+                      className="flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-accent"
+                    >
+                      <span className="shrink-0 font-mono font-semibold text-primary">{c.key}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1 leading-snug text-foreground/90 sm:line-clamp-1" title={c.summary}>{c.summary}</span>
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{c.status}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -247,28 +242,175 @@ function WorkloadMatrix({ members, vi, baseUrl, onOpenDetail }: { members: Membe
     { open: 0, inProgress: 0, overdue: 0, doneMonth: 0 },
   ), [activeMembers])
 
+  const sortOptions: { id: 'inProgress' | 'open' | 'overdue' | 'doneMonth'; label: string }[] = [
+    { id: 'inProgress', label: vi ? 'Đang làm' : 'In Progress' },
+    { id: 'open', label: vi ? 'Đang mở' : 'Open' },
+    { id: 'overdue', label: vi ? 'Quá hạn' : 'Overdue' },
+    { id: 'doneMonth', label: vi ? 'Xong 30d' : 'Done 30d' },
+  ]
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-lg border bg-card p-3.5 shadow-sm">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+        <div className="rounded-lg border bg-card p-3 shadow-sm sm:p-3.5">
           <div className="text-xs text-muted-foreground">{vi ? 'Tổng Open' : 'Total Open'}</div>
-          <div className="mt-1 font-mono text-2xl font-bold">{totals.open}</div>
+          <div className="mt-1 font-mono text-xl font-bold sm:text-2xl">{totals.open}</div>
         </div>
-        <div className="rounded-lg border bg-card p-3.5 shadow-sm">
+        <div className="rounded-lg border bg-card p-3 shadow-sm sm:p-3.5">
           <div className="text-xs text-muted-foreground">{vi ? 'Đang làm (WIP)' : 'In Progress (WIP)'}</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-blue-600 dark:text-blue-400">{totals.inProgress}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-blue-600 dark:text-blue-400 sm:text-2xl">{totals.inProgress}</div>
         </div>
-        <div className="rounded-lg border bg-card p-3.5 shadow-sm">
+        <div className="rounded-lg border bg-card p-3 shadow-sm sm:p-3.5">
           <div className="text-xs text-muted-foreground">{vi ? 'Quá hạn' : 'Overdue'}</div>
-          <div className={cn('mt-1 font-mono text-2xl font-bold', totals.overdue > 0 ? 'text-destructive' : 'text-foreground')}>{totals.overdue}</div>
+          <div className={cn('mt-1 font-mono text-xl font-bold sm:text-2xl', totals.overdue > 0 ? 'text-destructive' : 'text-foreground')}>{totals.overdue}</div>
         </div>
-        <div className="rounded-lg border bg-card p-3.5 shadow-sm">
+        <div className="rounded-lg border bg-card p-3 shadow-sm sm:p-3.5">
           <div className="text-xs text-muted-foreground">{vi ? 'Hoàn thành (30 ngày)' : 'Completed (30d)'}</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-emerald-600 dark:text-emerald-400">{totals.doneMonth}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-emerald-600 dark:text-emerald-400 sm:text-2xl">{totals.doneMonth}</div>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+      {/* Mobile responsive workload cards (replaces 780px horizontal table on phones) */}
+      <div className="space-y-3 md:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
+          <span className="shrink-0 text-[11px] font-medium text-muted-foreground">{vi ? 'Sắp xếp:' : 'Sort:'}</span>
+          {sortOptions.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setSortBy(opt.id)}
+              className={cn(
+                'shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                sortBy === opt.id
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-card text-muted-foreground',
+              )}
+            >
+              {opt.label}{sortBy === opt.id ? ' ↓' : ''}
+            </button>
+          ))}
+        </div>
+
+        {sorted.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">{vi ? 'Không có kết quả.' : 'No results.'}</p>
+        ) : (
+          <div className="space-y-2.5">
+            {sorted.map((m) => {
+              const barW = Math.round((m.open / maxOpen) * 100)
+              const wipShare = m.open > 0 ? Math.round((m.inProgress / m.open) * 100) : 0
+              const overloaded = m.inProgress >= 5 || m.overdue >= 3
+              const expanded = expandedEmail === m.email
+              const hasDetails = m.current.length > 0 || m.projects.length > 0
+              return (
+                <div key={m.email} className="overflow-hidden rounded-lg border bg-card shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => hasDetails && setExpandedEmail((cur) => (cur === m.email ? null : m.email))}
+                    className="flex w-full flex-col gap-2.5 p-3 text-left"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Avatar m={m} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 font-semibold text-sm">
+                          <span className="truncate">{m.name}</span>
+                          {overloaded && (
+                            <span title={vi ? 'Tải cao' : 'High load'} className="shrink-0 text-amber-600 dark:text-amber-400">
+                              <AlertTriangle className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {[m.title, m.location].filter(Boolean).join(' · ') || m.email}
+                        </div>
+                      </div>
+                      {hasDetails && (
+                        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-180')} />
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 text-center">
+                      <div className={cn('rounded px-1.5 py-1', m.inProgress >= 5 ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-blue-500/10 text-blue-700 dark:text-blue-300')}>
+                        <div className="font-mono text-sm font-bold">{m.inProgress}</div>
+                        <div className="text-[10px] opacity-80">{vi ? 'Đang làm' : 'WIP'}</div>
+                      </div>
+                      <div className="rounded bg-muted/60 px-1.5 py-1">
+                        <div className="font-mono text-sm font-bold text-foreground">{m.open}</div>
+                        <div className="text-[10px] text-muted-foreground">{vi ? 'Đang mở' : 'Open'}</div>
+                      </div>
+                      <div className={cn('rounded px-1.5 py-1', m.overdue > 0 ? 'bg-destructive/15 text-destructive' : 'bg-muted/60 text-muted-foreground')}>
+                        <div className="font-mono text-sm font-bold">{m.overdue}</div>
+                        <div className="text-[10px] opacity-80">{vi ? 'Quá hạn' : 'Overdue'}</div>
+                      </div>
+                      <div className="rounded bg-emerald-500/10 px-1.5 py-1 text-emerald-700 dark:text-emerald-300">
+                        <div className="font-mono text-sm font-bold">{m.doneMonth}</div>
+                        <div className="text-[10px] opacity-80">{vi ? 'Xong 30d' : 'Done'}</div>
+                      </div>
+                    </div>
+
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${barW}%` }}>
+                        <div className={cn('h-full', overloaded ? 'bg-amber-500' : 'bg-blue-500')} style={{ width: `${wipShare}%` }} />
+                        <div className="h-full flex-1 bg-slate-400/70" />
+                      </div>
+                    </div>
+
+                    {m.projects.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        {m.projects.slice(0, 4).map((p) => (
+                          <Link
+                            key={p.key}
+                            href={p.version ? `/report?mode=release&rel=${encodeURIComponent(`${p.key}::${p.version.name}`)}` : `/project/${encodeURIComponent(p.key)}`}
+                            className="rounded border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground/90 hover:border-primary hover:text-primary"
+                          >
+                            {p.key}{p.version ? `:${p.version.name}` : ''}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+
+                  {expanded && (
+                    <div className="space-y-2.5 border-t bg-muted/20 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          {vi ? `Việc đang làm (${m.current.length})` : `Current work (${m.current.length})`}
+                        </span>
+                        <Button variant="outline" size="sm" className="h-7 px-2 text-xs" asChild>
+                          <a href={`https://teams.microsoft.com/l/chat/0/0?users=${encodeURIComponent(m.email)}`} target="_blank" rel="noreferrer">
+                            <MessageSquare className="mr-1 h-3 w-3" />Teams
+                          </a>
+                        </Button>
+                      </div>
+                      {m.current.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">{vi ? 'Không có issue đang mở.' : 'No open issues.'}</p>
+                      ) : (
+                        <ul className="space-y-1.5">
+                          {m.current.map((c) => (
+                            <li key={c.key}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenDetail(c.key)}
+                                className="flex w-full items-start gap-2 rounded-md border bg-background px-2.5 py-2 text-left text-xs transition-colors hover:border-primary/40 hover:bg-accent"
+                              >
+                                <span className="shrink-0 font-mono font-semibold text-primary">{c.key}</span>
+                                <span className="line-clamp-2 min-w-0 flex-1 leading-snug text-foreground">{c.summary}</span>
+                                <span className="shrink-0 rounded border bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{c.status}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop workload matrix table */}
+      <div className="hidden overflow-x-auto rounded-lg border bg-card shadow-sm md:block">
         <table className="w-full min-w-[780px] text-left text-sm">
           <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
             <tr>
@@ -480,33 +622,33 @@ export function TeamClient() {
         title={vi ? 'Đội ngũ ET' : 'ET Team'}
         description={vi ? 'Thành viên, tải công việc (workload) và dự án đang tham gia từ JIRA' : 'Members, workload, and active projects from JIRA'}
         actions={
-          <>
-            <div className="inline-flex rounded-md border bg-muted/50 p-0.5">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="inline-flex w-full rounded-md border bg-muted/50 p-0.5 sm:w-auto">
               <button
                 type="button"
                 onClick={() => setView('workload')}
-                className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'workload' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                className={cn('inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none sm:py-1', view === 'workload' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
               >
                 <BarChart2 className="h-3.5 w-3.5" />{vi ? 'Tải công việc' : 'Workload'}
               </button>
               <button
                 type="button"
                 onClick={() => setView('cards')}
-                className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors', view === 'cards' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                className={cn('inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-none sm:py-1', view === 'cards' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />{vi ? 'Thẻ' : 'Cards'}
               </button>
             </div>
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm thành viên' : 'Search team members'} placeholder={vi ? 'Tìm thành viên, chức danh, dự án...' : 'Search member, title, project...'} className="w-64 pl-8" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm thành viên' : 'Search team members'} placeholder={vi ? 'Tìm thành viên, chức danh, dự án...' : 'Search member, title, project...'} className="h-10 w-full pl-8 text-base sm:h-9 sm:w-64 sm:text-xs" />
             </div>
             {fetchedAt && (
               <span className="hidden text-xs text-muted-foreground sm:inline" title={formatTimestamp(fetchedAt, lang)}>
                 {vi ? 'Lúc' : 'At'} {formatTimeShort(fetchedAt, lang)}
               </span>
             )}
-          </>
+          </div>
         }
       />
       {error ? (
