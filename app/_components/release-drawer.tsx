@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, ClipboardCopy, Loader2, X } from 'lucide-react'
+import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Lang } from '@/components/language-provider'
 import { useSwipeToClose } from '@/components/use-swipe-to-close'
@@ -137,14 +137,6 @@ export function ReleaseDrawer({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => copyText(buildReleaseSummary(release, vi, issues ?? undefined), vi ? 'Đã copy tóm tắt' : 'Summary copied')}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-            >
-              <ClipboardCopy className="h-3.5 w-3.5" />
-              {vi ? 'Copy tóm tắt' : 'Copy summary'}
-            </button>
             <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
               <X className="h-4 w-4" />
             </button>
