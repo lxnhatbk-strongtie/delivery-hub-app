@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { getActiveStats, ProjectCard, type ProjectStats } from './project-card'
 import { UnreadMentionsStrip, type OpenIssueOptions } from './unread-mentions-strip'
 import { UpcomingReleases } from './upcoming-releases'
+import { WeeklyFocusCard } from './weekly-focus-card'
 
 type Scope = 'pinned' | 'mine' | 'all'
 
@@ -151,6 +152,8 @@ export function HomeClient() {
       />
 
       <UnreadMentionsStrip lang={lang} onOpenIssue={openFromStrip} />
+
+      <WeeklyFocusCard lang={lang} />
 
       <UpcomingReleases lang={lang} />
 
