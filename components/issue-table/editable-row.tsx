@@ -207,7 +207,7 @@ export function EditableRow({
       <td className={cn('w-[104px] px-2 align-top', pad)}>
         <div className="relative w-[104px]" title={r.priority}>
           <select aria-label={vi ? `Ưu tiên ${r.key}` : `Priority for ${r.key}`} className={cn(ghostInputCls, 'min-w-0 appearance-none pl-6 pr-1 font-medium', priorityStyle(r.priority).color)} disabled={busy} value={opts?.priorities.includes(r.priority) ? r.priority : ''} onFocus={loadOpts} onMouseDown={loadOpts}
-            onChange={(e) => save({ priority: e.target.value }, { priority: e.target.value })}>
+            onChange={(e) => { if (e.target.value) void save({ priority: e.target.value }, { priority: e.target.value }) }}>
             {!opts?.priorities.includes(r.priority) && <option value="" className="bg-background text-foreground">{r.priority}</option>}
             {opts?.priorities.map((p) => <option key={p} value={p} className="bg-background text-foreground">{p}</option>)}
           </select>

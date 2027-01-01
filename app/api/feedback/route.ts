@@ -1,19 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getJiraConfig, mapLimit, searchIssues } from '@/lib/jira'
+import { JiraError, getJiraConfig, mapLimit, searchIssues, type JiraConfig } from '@/lib/jira'
 import { envDefaultSettings } from '@/lib/settings-store'
 import { SmartsheetError, loadFeedback } from '@/lib/smartsheet'
 import { classifyStage, Stage } from '@/lib/stages'
-import { SHEET_ID_RE } from '@/lib/validation'
+import { ISSUE_KEY_RE, SHEET_ID_RE } from '@/lib/validation'
 
 export const dynamic = 'force-dynamic'
-
-const KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/i
 
 export type FeedbackJiraStatus = {
   status: string
   statusCategory: string
   stage: Stage
   summary: string
+}
+
+async function fetchJiraChunkSafe(cfg: JiraConfig, keys: string[]): ReturnType<typeof searchIssues> {
+  if (keys.length === 0) return []
+  const jql = `key in (${keys.map((k) => `"${k}"`).join(',')})`
+  try {
+    return await searchIssues(cfg, jql, keys.length, ['summary', 'status'])
+  } catch (e) {
+    // Only bisect on key/permission errors (400/403/404); never amplify 401/429/network errors.
+    const canBisect = e instanceof JiraError && (e.status === 400 || e.status === 403 || e.status === 404)
+    if (!canBisect || keys.length <= 1) return []
+    const mid = Math.ceil(keys.length / 2)
+    const [left, right] = await Promise.all([
+      fetchJiraChunkSafe(cfg, keys.slice(0, mid)),
+      fetchJiraChunkSafe(cfg, keys.slice(mid)),
+    ])
+    return [...left, ...right]
+  }
 }
 
 export async function GET(req: NextRequest) {
@@ -35,16 +51,13 @@ export async function GET(req: NextRequest) {
         new Set(
           data.items
             .map((i) => i.jiraKey?.trim().toUpperCase())
-            .filter((k): k is string => !!k && KEY_RE.test(k)),
+            .filter((k): k is string => !!k && ISSUE_KEY_RE.test(k)),
         ),
       )
       if (uniqueKeys.length > 0) {
         const chunks: string[][] = []
         for (let i = 0; i < uniqueKeys.length; i += 80) chunks.push(uniqueKeys.slice(i, i + 80))
-        const results = await mapLimit(chunks, 4, async (chunk) => {
-          const jql = `key in (${chunk.map((k) => `"${k}"`).join(',')})`
-          return searchIssues(cfg, jql, chunk.length, ['summary', 'status']).catch(() => [])
-        })
+        const results = await mapLimit(chunks, 4, (chunk) => fetchJiraChunkSafe(cfg, chunk))
         for (const list of results) {
           for (const issue of list) {
             jiraStatuses[issue.key.toUpperCase()] = {

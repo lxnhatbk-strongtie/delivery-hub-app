@@ -2,7 +2,7 @@ import { FeedbackApp as AppDef, FeedbackStatus, classifyFeedback, makeFeedbackAp
 import { decrypt, getOwnerKey } from '@/lib/jira'
 import { envDefaultSettings, envSmartsheetToken, isLocalMode, readSettings } from '@/lib/settings-store'
 import { safeHttpUrl } from '@/lib/stages'
-import { SHEET_ID_RE } from '@/lib/validation'
+import { ISSUE_KEY_RE, SHEET_ID_RE } from '@/lib/validation'
 
 export type FeedbackAttachment = { id: string; name: string; sizeKb: number | null; mime: string }
 
@@ -405,7 +405,7 @@ export async function loadFeedback(
             submittedBy: v.submittedBy ?? '',
             assignedTo: v.assignedTo ?? '',
             date,
-            jiraKey: v.jiraKey && /^[A-Z][A-Z0-9]+-\d+$/i.test(v.jiraKey) ? v.jiraKey.toUpperCase() : null,
+            jiraKey: v.jiraKey && ISSUE_KEY_RE.test(v.jiraKey) ? v.jiraKey.toUpperCase() : null,
             version: v.version ?? '',
             type: v.type ?? '',
             priority: v.priority ?? '',

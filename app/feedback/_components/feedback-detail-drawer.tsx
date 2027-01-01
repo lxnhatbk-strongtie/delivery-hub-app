@@ -755,7 +755,7 @@ export function FeedbackDetailDrawer({
                 {driftTarget && (
                   <button
                     type="button"
-                    disabled={saving}
+                    disabled={saving || syncBusy}
                     onClick={() => onChangeStatus(item, driftTarget)}
                     className="inline-flex items-center gap-1 rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
                   >

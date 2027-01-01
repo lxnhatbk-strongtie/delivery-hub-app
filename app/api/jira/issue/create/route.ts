@@ -14,23 +14,45 @@ function textToAdf(text: string) {
 
 const optStr = (v: unknown, max = 255) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+type RawIssueType = { id?: string; name?: string; subtask?: boolean }
+
+async function loadProjectIssueTypes(cfg: Awaited<ReturnType<typeof getJiraConfig>>, project: string): Promise<string[]> {
+  const encoded = encodeURIComponent(project)
+  const extract = (list?: RawIssueType[]) =>
+    Array.from(
+      new Set(
+        (list ?? [])
+          .filter((t) => t?.name && !t.subtask)
+          .map((t) => String(t.name).trim())
+          .filter(Boolean),
+      ),
+    )
+
+  const createMeta = await jiraFetch<{ issueTypes?: RawIssueType[]; values?: RawIssueType[] }>(
+    cfg,
+    `/rest/api/3/issue/createmeta/${encoded}/issuetypes`,
+  ).catch(() => null)
+  const fromMeta = extract(createMeta?.issueTypes ?? createMeta?.values)
+  if (fromMeta.length > 0) return fromMeta
+
+  const proj = await jiraFetch<{ issueTypes?: RawIssueType[] }>(
+    cfg,
+    `/rest/api/3/project/${encoded}`,
+  ).catch(() => null)
+  return extract(proj?.issueTypes)
+}
+
 export async function GET(req: NextRequest) {
   try {
     const project = (req.nextUrl.searchParams.get('project') ?? '').trim().toUpperCase()
     if (!isValidProjectKey(project)) return NextResponse.json({ error: 'Project key không hợp lệ.' }, { status: 400 })
     const cfg = await getJiraConfig()
-    const [meta, prios, versions, assignees] = await Promise.all([
-      jiraFetch<{ projects?: { issuetypes?: { id: string; name: string; subtask?: boolean }[] }[] }>(
-        cfg,
-        `/rest/api/3/issue/createmeta?projectKeys=${encodeURIComponent(project)}&expand=projects.issuetypes`,
-      ).catch(() => null),
+    const [issueTypes, prios, versions, assignees] = await Promise.all([
+      loadProjectIssueTypes(cfg, project),
       jiraFetch<{ name: string }[]>(cfg, '/rest/api/3/priority').catch(() => []),
       getVersions(cfg, project).catch(() => []),
       listProjectAssignees(cfg, [project]).catch(() => []),
     ])
-    const issueTypes = (meta?.projects?.[0]?.issuetypes ?? [])
-      .filter((t) => !t.subtask)
-      .map((t) => t.name)
     return NextResponse.json({
       issueTypes: issueTypes.length ? issueTypes : ['Task', 'Bug', 'Story'],
       priorities: (prios ?? []).map((p) => p.name),

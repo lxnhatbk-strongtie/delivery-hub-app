@@ -274,7 +274,10 @@ export function IssueDetailDrawer({
               </button>
               <button
                 type="button"
-                onClick={() => load(activeKey)}
+                onClick={() => {
+                  load(activeKey)
+                  reloadMeta()
+                }}
                 disabled={loading}
                 title={vi ? 'Làm mới' : 'Refresh'}
                 aria-label={vi ? 'Làm mới' : 'Refresh'}
