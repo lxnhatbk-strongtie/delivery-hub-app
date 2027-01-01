@@ -155,7 +155,7 @@ export function HomeClient() {
 
       <WeeklyFocusCard lang={lang} />
 
-      <UpcomingReleases lang={lang} />
+      <UpcomingReleases lang={lang} onOpenIssue={openFromStrip} />
 
       <section className="space-y-3.5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
