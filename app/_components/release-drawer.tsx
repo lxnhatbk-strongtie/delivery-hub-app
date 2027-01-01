@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { AlertTriangle, ClipboardCopy, Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Lang } from '@/components/language-provider'
+import { useSwipeToClose } from '@/components/use-swipe-to-close'
 import { fetchJson } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { fmtVN } from '@/lib/week'
@@ -113,13 +114,19 @@ export function ReleaseDrawer({
     [issues],
   )
 
+  const { swipeHandlers, swipeStyle } = useSwipeToClose(onClose, !!release)
+
   if (!release || !mounted) return null
   const pct = release.total > 0 ? Math.round((release.done / release.total) * 100) : 0
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex justify-end" role="dialog" aria-modal="true">
       <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative flex h-dvh w-full max-w-md flex-col border-l bg-background shadow-xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <div
+        {...swipeHandlers}
+        style={swipeStyle}
+        className="relative flex h-dvh w-full max-w-md flex-col border-l bg-background shadow-xl pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+      >
         <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
           <div className="min-w-0">
             <div className="truncate font-mono text-sm font-bold text-primary">

@@ -29,6 +29,7 @@ import { SmartsheetNotifications } from '@/components/smartsheet-notifications'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useLanguage } from '@/components/language-provider'
 import { useMe } from '@/components/use-me'
+import { subscribeNotificationBadges, type BadgeSource } from '@/lib/app-badge'
 import { initialsOf } from '@/lib/format'
 import { triggerGlobalRefresh, useGlobalRefresh } from '@/lib/global-refresh'
 import { pullSyncedPreferences } from '@/lib/prefs-sync'
@@ -44,10 +45,15 @@ const NAV = [
   { href: '/settings', label: { vi: 'Cài đặt', en: 'Settings' }, icon: Settings },
 ]
 
-const MOBILE_NAV = [
+const MOBILE_NAV: {
+  href: string
+  label: { vi: string; en: string }
+  icon: typeof LayoutDashboard
+  badgeSource?: BadgeSource
+}[] = [
   { href: '/', label: { vi: 'Tổng quan', en: 'Home' }, icon: LayoutDashboard },
-  { href: '/my-work', label: { vi: 'Hộp thư', en: 'Inbox' }, icon: AtSign },
-  { href: '/feedback', label: { vi: 'Phản hồi', en: 'Feedback' }, icon: MessageSquareText },
+  { href: '/my-work', label: { vi: 'Hộp thư', en: 'Inbox' }, icon: AtSign, badgeSource: 'jira' },
+  { href: '/feedback', label: { vi: 'Phản hồi', en: 'Feedback' }, icon: MessageSquareText, badgeSource: 'smartsheet' },
   { href: '/report', label: { vi: 'Báo cáo', en: 'Report' }, icon: FileText },
   { href: '/team', label: { vi: 'Đội ngũ', en: 'Team' }, icon: Users },
 ]
@@ -91,7 +97,7 @@ function AccountPreferencesMenu() {
           type="button"
           title={me ? (vi ? `Tài khoản & Tuỳ chọn (${me})` : `Account & Preferences (${me})`) : (vi ? 'Tuỳ chọn giao diện & ngôn ngữ' : 'Theme & language preferences')}
           aria-label={vi ? 'Mở menu tài khoản và tuỳ chọn' : 'Open account and preferences menu'}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border bg-card px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8"
         >
           {abbr ? (
             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-[10px] font-bold text-primary">
@@ -229,6 +235,11 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const current = NAV.find((n) => isActive(pathname, n.href))
   const [collapsed, setCollapsed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [badges, setBadges] = useState<Record<BadgeSource, number>>({ jira: 0, smartsheet: 0 })
+
+  useEffect(() => {
+    return subscribeNotificationBadges((next) => setBadges({ jira: next.jira, smartsheet: next.smartsheet }))
+  }, [])
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -276,6 +287,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
     return <>{children}</>
   }
 
+  const mobilePageTitle = projectKey
+    ? projectKey
+    : isMentionsInbox
+      ? (vi ? 'Hộp thư' : 'Inbox')
+      : (current?.label[lang] ?? 'Delivery Hub')
+
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className="mb-3 flex items-center gap-2 px-1 pt-0.5 lg:hidden">
@@ -310,8 +327,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   )
 
   const header = (
-    <div className="flex flex-1 items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex flex-1 items-center justify-between gap-2 sm:gap-3">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
         <button
           type="button"
           onClick={toggleCollapsed}
@@ -323,9 +340,12 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
         </button>
 
-        <Link href="/" title="Delivery Hub" className="flex shrink-0 items-center gap-2 rounded-lg py-0.5 pr-1">
+        <Link href="/" title="Delivery Hub" className="flex min-w-0 shrink items-center gap-2 rounded-lg py-0.5 pr-1">
           <img src="/favicon.svg" alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-[7px] shadow-sm" />
-          <span className="font-display text-[15px] font-semibold tracking-tight text-foreground">Delivery Hub</span>
+          <span className="hidden font-display text-[15px] font-semibold tracking-tight text-foreground sm:inline">Delivery Hub</span>
+          <span className="truncate font-display text-sm font-semibold tracking-tight text-foreground sm:hidden">
+            {mobilePageTitle}
+          </span>
         </Link>
 
         <span className="hidden h-4 w-px bg-border sm:inline-block" aria-hidden="true" />
@@ -355,16 +375,16 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           )}
         </div>
       </div>
-      <div className="flex items-center gap-1.5 sm:gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <CommandPalette />
         <button
           type="button"
           onClick={handleGlobalRefresh}
           title={vi ? 'Làm mới dữ liệu' : 'Refresh'}
           aria-label={vi ? 'Làm mới dữ liệu' : 'Refresh'}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50 text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-muted/50 text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:w-8"
         >
-          <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+          <RefreshCw className={cn('h-4 w-4 sm:h-3.5 sm:w-3.5', refreshing && 'animate-spin')} />
         </button>
         <MentionNotifications />
         <SmartsheetNotifications />
@@ -374,22 +394,36 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   )
 
   const bottomNav = (
-    <div className="mx-auto grid h-12 max-w-lg grid-cols-5">
+    <div className="mx-auto grid h-14 max-w-lg grid-cols-5">
       {MOBILE_NAV.map((item) => {
         const Icon = item.icon
         const active = isMobileTabActive(pathname, item.href)
+        const count = item.badgeSource ? badges[item.badgeSource] : 0
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? 'page' : undefined}
+            onClick={(e) => {
+              if (active && pathname === item.href) {
+                e.preventDefault()
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }
+            }}
             className={cn(
-              'relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors',
+              'relative flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors active:scale-95',
               active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
             )}
           >
-            {active && <span className="absolute top-0 h-[2px] w-6 rounded-b-full bg-primary" />}
-            <Icon className="h-4 w-4 shrink-0" />
+            {active && <span className="absolute top-0 h-[2px] w-7 rounded-b-full bg-primary" />}
+            <span className="relative inline-flex">
+              <Icon className="h-[18px] w-[18px] shrink-0" />
+              {count > 0 && (
+                <span className="absolute -right-2 -top-1.5 flex min-h-[15px] min-w-[15px] items-center justify-center rounded-full bg-destructive px-1 font-mono text-[9px] font-bold leading-none text-destructive-foreground shadow-sm">
+                  {count > 99 ? '99+' : count}
+                </span>
+              )}
+            </span>
             <span className="max-w-full truncate px-1 leading-none">{item.label[lang]}</span>
           </Link>
         )

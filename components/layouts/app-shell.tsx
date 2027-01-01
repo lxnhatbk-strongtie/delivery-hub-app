@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { PanelLeft, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { PullToRefresh } from '@/components/pull-to-refresh'
 import { useLanguage } from '@/components/language-provider'
 
 export function AppShell({
@@ -50,7 +51,7 @@ export function AppShell({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0 lg:hidden"
+              className="h-9 w-9 shrink-0 lg:hidden"
               onClick={() => setSidebarOpen(true)}
               aria-label={lang === 'vi' ? 'Mở menu' : 'Open menu'}
               aria-expanded={sidebarOpen}
@@ -61,6 +62,8 @@ export function AppShell({
           {header}
         </div>
       </header>
+
+      <PullToRefresh />
 
       {/* Mobile overlay */}
       {!bottomNav && sidebarOpen && (
@@ -86,7 +89,7 @@ export function AppShell({
           <Button
             variant="ghost"
             size="icon"
-            className="absolute right-2 top-2.5 h-8 w-8 lg:hidden"
+            className="absolute right-2 top-2.5 h-9 w-9 lg:hidden"
             onClick={() => setSidebarOpen(false)}
             aria-label={lang === 'vi' ? 'Đóng menu' : 'Close menu'}
           >
@@ -101,7 +104,7 @@ export function AppShell({
         <main
           className={cn(
             'p-3 sm:p-4 lg:p-6 print:p-0',
-            bottomNav && 'pb-[calc(3.75rem+env(safe-area-inset-bottom))] lg:pb-6',
+            bottomNav && 'pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-6',
             className,
           )}
         >

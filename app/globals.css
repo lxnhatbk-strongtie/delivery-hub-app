@@ -140,6 +140,15 @@
   ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 9999px; }
   :hover::-webkit-scrollbar-thumb { background-color: hsl(var(--border)); }
   ::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--muted-foreground) / 0.5); }
+
+  /* Prevent iOS Safari auto-zoom when tapping inputs, selects, or textareas on mobile */
+  @media (max-width: 639px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
 }
 
 @media print {

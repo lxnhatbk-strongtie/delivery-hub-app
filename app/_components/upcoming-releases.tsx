@@ -39,7 +39,6 @@ const RISK_STYLE: Record<RiskLevel, { card: string; dot: string; label: { vi: st
 }
 
 const DESKTOP_LIMIT = 6
-const MOBILE_LIMIT = 2
 
 function daysUntil(d: string): number {
   return Math.round((new Date(`${d}T00:00:00Z`).getTime() - new Date(`${todayVN()}T00:00:00Z`).getTime()) / 86400000)
@@ -92,7 +91,6 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
     { id: 'risk', label: vi ? `Rủi ro${riskCount ? ` (${riskCount})` : ''}` : `At risk${riskCount ? ` (${riskCount})` : ''}` },
   ]
   const hiddenDesktop = Math.max(0, filtered.length - DESKTOP_LIMIT)
-  const hiddenMobile = Math.max(0, filtered.length - MOBILE_LIMIT)
 
   return (
     <section className="rounded-lg border bg-card p-3 shadow-sm sm:p-4">
@@ -161,7 +159,7 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
         </p>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="scrollbar-none -mx-1 flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3 xl:grid-cols-4">
             {filtered.map((r, idx) => {
               const pct = releasePct(r.done, r.total)
               const style = RISK_STYLE[r.risk]
@@ -178,9 +176,8 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
                   onClick={() => openDrawer(r)}
                   title={r.description || undefined}
                   className={cn(
-                    'flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-left text-xs transition-colors hover:bg-accent',
+                    'flex w-[80vw] max-w-[290px] shrink-0 snap-start flex-col gap-1.5 rounded-lg border bg-muted/30 px-3 py-2.5 text-left text-xs transition-colors hover:bg-accent sm:w-auto sm:max-w-none sm:min-w-0 sm:py-2',
                     style.card,
-                    !showAll && idx >= MOBILE_LIMIT && 'hidden sm:flex',
                     !showAll && idx >= DESKTOP_LIMIT && 'sm:hidden',
                   )}
                 >
@@ -231,14 +228,14 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
               )
             })}
           </div>
-          {(hiddenMobile > 0 || showAll) && (
-            <div className="mt-2 flex justify-center">
-              <Button type="button" variant="outline" size="sm" onClick={() => setShowAll((s) => !s)} className={cn(hiddenDesktop === 0 && !showAll && 'sm:hidden')}>
+          {(hiddenDesktop > 0 || showAll) && (
+            <div className="mt-2 hidden justify-center sm:flex">
+              <Button type="button" variant="outline" size="sm" onClick={() => setShowAll((s) => !s)}>
                 {showAll
                   ? vi ? 'Thu gọn' : 'Less'
                   : vi
-                    ? <>Xem thêm <span className="ml-1 sm:hidden">(+{hiddenMobile})</span><span className="ml-1 hidden sm:inline">(+{hiddenDesktop})</span></>
-                    : <>More <span className="ml-1 sm:hidden">(+{hiddenMobile})</span><span className="ml-1 hidden sm:inline">(+{hiddenDesktop})</span></>}
+                    ? `Xem thêm (+${hiddenDesktop})`
+                    : `More (+${hiddenDesktop})`}
               </Button>
             </div>
           )}
