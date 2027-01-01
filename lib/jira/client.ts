@@ -115,9 +115,12 @@ export async function jiraFetch<T>(
   }
   if (res.status === 204) return undefined as T;
 
+  const rawText = await res.text();
+  if (!rawText.trim()) return undefined as T;
+
   let data: T;
   try {
-    data = (await res.json()) as T;
+    data = JSON.parse(rawText) as T;
   } catch {
     throw new JiraError('JIRA trả về phản hồi không hợp lệ (không phải JSON).', 502, 'INVALID_RESPONSE');
   }
