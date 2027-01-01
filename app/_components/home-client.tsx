@@ -254,6 +254,7 @@ export function HomeClient() {
     if (scope === 'pinned') setProjects((p) => p.filter((x) => next.includes(x.key)))
     try {
       await savePinned(next)
+      window.dispatchEvent(new CustomEvent('dh:pinned-projects-changed', { detail: { pinned: next } }))
       toast.success(
         next.includes(key)
           ? vi ? `Đã ghim ${key}` : `Pinned ${key}`

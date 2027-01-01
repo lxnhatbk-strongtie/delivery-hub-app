@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowRightLeft, ExternalLink, Link2, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
+import { AlertTriangle, AlignJustify, ArrowRightLeft, ExternalLink, Link2, Loader2, PanelRightOpen, Paperclip, Plus, RotateCcw, Search, SlidersHorizontal, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/layouts/page-header'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,7 @@ import { useGlobalRefresh } from '@/lib/global-refresh'
 import { HIDDEN_SHEETS_EVENT, syncPrefsPatch } from '@/lib/prefs-sync'
 import { LoadingState, StatusMessage } from '@/components/status-message'
 import { useLanguage } from '@/components/language-provider'
+import { useTableDensity } from '@/components/use-table-density'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import { IssueDetailDrawer } from '@/components/issue-detail-drawer'
 import { CreateJiraModal } from '@/components/create-jira-modal'
@@ -87,6 +88,7 @@ export function FeedbackClient() {
   const [hiddenSheetIds, setHiddenSheetIds] = useState<string[]>([])
   const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
   const [draftHidden, setDraftHidden] = useState<string[]>([])
+  const { compact, toggleCompact } = useTableDensity()
 
   const load = useCallback((refresh: boolean, hiddenOverride?: string[]) => {
     const excluded = hiddenOverride ?? hiddenSheetIds
@@ -561,6 +563,19 @@ export function FeedbackClient() {
                 {dirty && (
                   <Button variant="ghost" size="sm" className="h-9" onClick={reset}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />{vi ? 'Xóa lọc' : 'Clear'}</Button>
                 )}
+                <button
+                  type="button"
+                  onClick={toggleCompact}
+                  aria-pressed={compact}
+                  title={compact ? (vi ? 'Chuyển sang mật độ thoáng' : 'Switch to comfortable density') : (vi ? 'Chuyển sang mật độ gọn' : 'Switch to compact density')}
+                  className={cn(
+                    'hidden h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors md:inline-flex',
+                    compact ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  )}
+                >
+                  <AlignJustify className="h-3.5 w-3.5" />
+                  <span>{compact ? (vi ? 'Gọn' : 'Compact') : (vi ? 'Thoáng' : 'Comfort')}</span>
+                </button>
                 <span className="text-muted-foreground sm:pb-2">{filtered.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} / {byApp.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'phản hồi' : 'feedback'}</span>
               </div>
             </div>
@@ -671,16 +686,16 @@ export function FeedbackClient() {
                 })}
               </div>
 
-              <div className="hidden overflow-x-auto md:block">
+              <div className="hidden max-h-[72vh] overflow-auto rounded-md border border-border/60 md:block">
                 <table className="w-full text-left text-sm">
-                  <thead className="text-xs text-muted-foreground">
-                    <tr className="border-b">
-                      <th className="w-28 py-2 pr-3 font-medium">ID</th>
+                  <thead className="sticky top-0 z-10 bg-card/95 text-xs text-muted-foreground shadow-[inset_0_-1px_0_0_hsl(var(--border))] backdrop-blur-sm">
+                    <tr>
+                      <th className="w-28 py-2 pl-2.5 pr-3 font-medium">ID</th>
                       <th className="py-2 pr-3 font-medium">{vi ? 'Nội dung & Ứng dụng' : 'Feedback & App'}</th>
                       <th className="w-36 py-2 pr-3 font-medium">{vi ? 'Trạng thái' : 'Status'}</th>
                       <th className="w-48 py-2 pr-3 font-medium">{vi ? 'Người gửi & Ngày' : 'Submitter & Date'}</th>
                       <th className="w-44 py-2 pr-3 font-medium">{vi ? 'JIRA & Đồng bộ' : 'JIRA & Sync'}</th>
-                      <th className="w-40 py-2 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
+                      <th className="w-40 py-2 pr-2.5 font-medium">{vi ? 'Đính kèm' : 'Attachments'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -690,24 +705,35 @@ export function FeedbackClient() {
                       const rowSaving = saving === `${i.appId}-${i.rowId}`
                       const safeItemLink = safeHttpUrl(i.link)
                       const safeAppLink = safeHttpUrl(appUrl.get(i.appId))
+                      const isRowActive =
+                        (activeFeedbackRef?.appId === i.appId && activeFeedbackRef?.rowId === i.rowId) ||
+                        (!!detailKey && !!i.jiraKey && detailKey === i.jiraKey)
+                      const cellPy = compact ? 'py-1.5' : 'py-2.5'
                       return (
-                        <tr key={`${i.appId}-${i.rowId}`} className={cn('group border-b border-border/50 align-top last:border-0 hover:bg-muted/40', driftTarget && 'bg-amber-500/5')}>
-                          <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-xs text-muted-foreground">
+                        <tr
+                          key={`${i.appId}-${i.rowId}`}
+                          className={cn(
+                            'group border-b border-border/50 align-top transition-colors last:border-0 hover:bg-muted/40',
+                            driftTarget && 'bg-amber-500/5',
+                            isRowActive && 'bg-primary/10 ring-1 ring-inset ring-primary/35',
+                          )}
+                        >
+                          <td className={cn('whitespace-nowrap pl-2.5 pr-3 font-mono text-xs text-muted-foreground', cellPy)}>
                             {safeItemLink ? (
                               <a href={safeItemLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-primary hover:underline" title={vi ? 'Mở trong Smartsheet' : 'Open in Smartsheet'}>
                                 {i.id}<ExternalLink className="h-3 w-3" />
                               </a>
                             ) : i.id}
                           </td>
-                          <td className="max-w-lg py-2.5 pr-3">
+                          <td className={cn('max-w-lg pr-3', cellPy)}>
                             <button
                               type="button"
                               onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId })}
                               className="group/fb block w-full rounded -mx-1 px-1 py-0.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               title={vi ? 'Nhấn để xem toàn bộ feedback' : 'Click to view full feedback'}
                             >
-                              <div className="line-clamp-2 font-medium leading-snug group-hover/fb:text-primary">{i.title || '—'}</div>
-                              {i.notes && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{i.notes}</div>}
+                              <div className={cn('font-medium leading-snug group-hover/fb:text-primary', compact ? 'line-clamp-1' : 'line-clamp-2')}>{i.title || '—'}</div>
+                              {i.notes && <div className={cn('mt-0.5 text-xs text-muted-foreground', compact ? 'line-clamp-1' : 'line-clamp-2')}>{i.notes}</div>}
                             </button>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                               {safeAppLink ? (
@@ -743,7 +769,7 @@ export function FeedbackClient() {
                               </div>
                             </div>
                           </td>
-                          <td className="whitespace-nowrap py-2.5 pr-3">
+                          <td className={cn('whitespace-nowrap pr-3', cellPy)}>
                             <span className="inline-flex items-center gap-1.5">
                               <select
                                 value={i.stage}
@@ -758,7 +784,7 @@ export function FeedbackClient() {
                               {rowSaving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
                             </span>
                           </td>
-                          <td className="py-2.5 pr-3 text-xs">
+                          <td className={cn('pr-3 text-xs', cellPy)}>
                             <div className="break-words font-medium text-foreground/90">{i.submittedBy || '—'}</div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                               {i.date && <span>{fmtVN(i.date)}</span>}
@@ -767,7 +793,7 @@ export function FeedbackClient() {
                               )}
                             </div>
                           </td>
-                          <td className="whitespace-nowrap py-2 pr-3">
+                          <td className={cn('whitespace-nowrap pr-3', cellPy)}>
                             {i.jiraKey ? (
                               <div className="flex flex-col items-start gap-1">
                                 <div className="flex items-center gap-1">
@@ -842,7 +868,7 @@ export function FeedbackClient() {
                               </div>
                             )}
                           </td>
-                          <td className="py-2 text-xs">
+                          <td className={cn('pr-2.5 text-xs', cellPy)}>
                             {i.attachments.length === 0 ? (
                               <span className="text-muted-foreground">—</span>
                             ) : (
@@ -890,8 +916,8 @@ export function FeedbackClient() {
         endpoint="/api/feedback/create-jira"
         extraBody={createTarget ? { appId: createTarget.appId, rowId: createTarget.rowId } : undefined}
         title={createTarget ? (vi ? `Tạo JIRA từ Feedback ${createTarget.id}` : `Create JIRA from Feedback ${createTarget.id}`) : undefined}
-        onCreated={({ key }) => {
-          if (!createTarget) return
+        onCreated={({ key, smartsheetUpdated }) => {
+          if (!createTarget || smartsheetUpdated === false) return
           setData((d) =>
             d
               ? {
