@@ -41,12 +41,6 @@ function daysUntil(d: string): number {
   return Math.round((new Date(`${d}T00:00:00Z`).getTime() - new Date(`${todayVN()}T00:00:00Z`).getTime()) / 86400000)
 }
 
-// Compact display name: given name (last word) for Vietnamese-style names, full text when single word.
-function shortName(full: string): string {
-  const parts = full.trim().split(/\s+/).filter(Boolean)
-  return parts.length <= 1 ? full.trim() : parts[parts.length - 1]
-}
-
 export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssue?: (key: string) => void }) {
   const vi = lang === 'vi'
   const [items, setItems] = useState<UpcomingRelease[] | null>(null)
@@ -118,9 +112,9 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
 
       {!items ? (
         <div className="flex gap-2 overflow-hidden">
-          <Skeleton className="h-[52px] w-[210px] shrink-0" />
-          <Skeleton className="h-[52px] w-[210px] shrink-0" />
-          <Skeleton className="hidden h-[52px] w-[210px] shrink-0 sm:block" />
+          <Skeleton className="h-[52px] w-[250px] shrink-0" />
+          <Skeleton className="h-[52px] w-[250px] shrink-0" />
+          <Skeleton className="hidden h-[52px] w-[250px] shrink-0 sm:block" />
         </div>
       ) : (
         <div className="flex items-start gap-2">
@@ -150,7 +144,7 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
                   title={tip}
                   style={{ height: CARD_H }}
                   className={cn(
-                    'flex w-[210px] shrink-0 flex-col justify-center gap-0.5 rounded-lg border px-2.5 text-left transition-colors hover:bg-accent',
+                    'flex w-[250px] shrink-0 flex-col justify-center gap-0.5 rounded-lg border px-2.5 text-left transition-colors hover:bg-accent',
                     style.card,
                   )}
                 >
@@ -165,7 +159,7 @@ export function UpcomingReleases({ lang, onOpenIssue }: { lang: Lang; onOpenIssu
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                    <span className="truncate">{r.lead ? `${shortName(r.lead)} · ` : ''}{fmtVN(r.releaseDate).slice(0, 5)}</span>
+                    <span className="truncate">{r.lead ? `${r.lead} · ` : ''}{fmtVN(r.releaseDate).slice(0, 5)}</span>
                     {r.daysLeft === 0 ? (
                       <span className="flex shrink-0 items-center gap-1 font-bold text-destructive">
                         <motion.span

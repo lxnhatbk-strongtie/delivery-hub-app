@@ -355,7 +355,7 @@ export function HomeClient() {
   const pageStep = viewMode === 'list' ? LIST_PAGE : PAGE
 
   return (
-    <div className="mx-auto w-full max-w-[1920px] space-y-5">
+    <div className="mx-auto w-full max-w-[1920px] space-y-4 lg:space-y-5">
       <PageHeader
         className="pb-0"
         title={vi ? 'Tổng quan' : 'Dashboard'}
@@ -366,9 +366,14 @@ export function HomeClient() {
         }
       />
 
-      <UnreadMentionsStrip lang={lang} onOpenIssue={openFromStrip} />
-
-      <WeeklyFocusCard lang={lang} />
+      <div className="grid items-start gap-4 xl:grid-cols-5 xl:gap-5">
+        <div className="min-w-0 xl:col-span-3">
+          <UnreadMentionsStrip lang={lang} onOpenIssue={openFromStrip} />
+        </div>
+        <div className="min-w-0 xl:col-span-2">
+          <WeeklyFocusCard lang={lang} />
+        </div>
+      </div>
 
       <UpcomingReleases lang={lang} onOpenIssue={openFromStrip} />
 
