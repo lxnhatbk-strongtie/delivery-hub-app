@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { IssueKeyLink } from '@/components/issue-key-link'
 import type { Lang } from '@/components/language-provider'
+import { useSwipeToClose } from '@/components/use-swipe-to-close'
 import { LinkJiraForm, type LinkedJiraResult } from './link-jira-inline'
 import { FEEDBACK_STATUSES, type FeedbackStatus } from '@/lib/feedback-apps'
 import { safeHttpUrl, statusColor, type Stage } from '@/lib/stages'
@@ -273,6 +274,8 @@ export function FeedbackDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [item, onClose])
 
+  const { swipeHandlers, swipeStyle } = useSwipeToClose(onClose, !!item)
+
   if (!item) return null
 
   const currentIdx = items.findIndex((x) => x.appId === item.appId && x.rowId === item.rowId)
@@ -348,6 +351,8 @@ export function FeedbackDetailDrawer({
       onClick={onClose}
     >
       <aside
+        {...swipeHandlers}
+        style={swipeStyle}
         className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"

@@ -474,7 +474,7 @@ export function CommandPalette() {
         onClick={openPalette}
         title={vi ? 'Tìm ticket, dự án hoặc lệnh (Ctrl+K)' : 'Search tickets, projects or commands (Ctrl+K)'}
         aria-label={vi ? 'Mở tìm kiếm nhanh (Ctrl+K)' : 'Open command palette (Ctrl+K)'}
-        className="inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/50 px-2.5 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-56"
+        className="inline-flex h-9 w-9 items-center justify-center gap-2 rounded-lg border border-border/80 bg-muted/50 px-0 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-muted/90 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:w-56 sm:justify-between sm:px-2.5"
       >
         <span className="inline-flex items-center gap-2 truncate">
           <Search className="h-3.5 w-3.5 shrink-0 opacity-75" />

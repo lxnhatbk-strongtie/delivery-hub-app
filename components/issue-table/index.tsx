@@ -141,34 +141,34 @@ export function IssueTable({
   return (
     <div>
       {(editable || showAssignmentNotifications || rows.length > 3) && (
-        <div className="no-print mb-2 flex flex-wrap items-center gap-2 text-xs">
+        <div className="no-print mb-2.5 flex flex-wrap items-center gap-2 text-xs">
           {editable && (
             <button type="button" onClick={toggleBulk}
-              className={cn('inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors', bulk ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
+              className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 font-medium transition-colors sm:h-[30px]', bulk ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
               {bulk ? <X className="h-3.5 w-3.5" /> : <ListChecks className="h-3.5 w-3.5" />}
               {bulk ? (vi ? 'Tắt sửa hàng loạt' : 'Exit bulk change') : (vi ? 'Sửa hàng loạt' : 'Bulk change')}
             </button>
           )}
           {rows.length > 3 && <>
-            <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input className={cn(selectCls, 'pl-7')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm key hoặc tiêu đề' : 'Search key or summary'} placeholder={vi ? 'Tìm key hoặc tiêu đề…' : 'Search key or summary…'} />
+            <div className="relative min-w-[180px] flex-1 basis-full sm:basis-auto sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input className={cn(selectCls, 'h-9 pl-8 sm:h-auto sm:pl-7')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={vi ? 'Tìm key hoặc tiêu đề' : 'Search key or summary'} placeholder={vi ? 'Tìm key hoặc tiêu đề…' : 'Search key or summary…'} />
             </div>
-            <select className={cn(selectCls, 'w-auto')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)} aria-label={vi ? 'Lọc theo người làm' : 'Filter by assignee'}>
+            <select className={cn(selectCls, 'h-9 flex-1 sm:h-auto sm:w-auto sm:flex-none')} value={fAssignee} onChange={(e) => setFAssignee(e.target.value)} aria-label={vi ? 'Lọc theo người làm' : 'Filter by assignee'}>
               <option value="">{vi ? 'Mọi người làm' : 'All assignees'}</option>
               {assignees.map((v) => <option key={v} value={v}>{v === '__unassigned__' ? (vi ? 'Chưa giao' : 'Unassigned') : assigneeLabel(v, lang)}</option>)}
             </select>
-            <select className={cn(selectCls, 'w-auto')} value={fPriority} onChange={(e) => setFPriority(e.target.value)} aria-label={vi ? 'Lọc theo độ ưu tiên' : 'Filter by priority'}>
+            <select className={cn(selectCls, 'h-9 flex-1 sm:h-auto sm:w-auto sm:flex-none')} value={fPriority} onChange={(e) => setFPriority(e.target.value)} aria-label={vi ? 'Lọc theo độ ưu tiên' : 'Filter by priority'}>
               <option value="">{vi ? 'Mọi ưu tiên' : 'All priorities'}</option>
               {priorities.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
-            <select className={cn(selectCls, 'w-auto max-w-[200px]')} value={fParent} onChange={(e) => setFParent(e.target.value)} aria-label={vi ? 'Lọc theo mục cha' : 'Filter by parent'}>
+            <select className={cn(selectCls, 'h-9 flex-1 sm:h-auto sm:w-auto sm:max-w-[200px] sm:flex-none')} value={fParent} onChange={(e) => setFParent(e.target.value)} aria-label={vi ? 'Lọc theo mục cha' : 'Filter by parent'}>
               <option value="">{vi ? 'Mọi mục cha' : 'All parents'}</option>
               {hasNoParent && <option value="__none">{vi ? 'Không có mục cha' : 'No parent'}</option>}
               {parentFilterOpts.map((p) => <option key={p.key} value={p.key}>{formatParentLabel(p)}</option>)}
             </select>
             {types.length > 1 && (
-              <select className={cn(selectCls, 'w-auto')} value={fType} onChange={(e) => setFType(e.target.value)} aria-label={vi ? 'Lọc theo loại issue' : 'Filter by issue type'}>
+              <select className={cn(selectCls, 'h-9 flex-1 sm:h-auto sm:w-auto sm:flex-none')} value={fType} onChange={(e) => setFType(e.target.value)} aria-label={vi ? 'Lọc theo loại issue' : 'Filter by issue type'}>
                 <option value="">{vi ? 'Mọi loại' : 'All types'}</option>
                 {types.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
@@ -185,7 +185,86 @@ export function IssueTable({
       )}
       {bulk && selectedKeys.length > 0 && <BulkBar keys={selectedKeys} vi={vi} onSaved={onSaved} onDone={() => setPicked(new Set())} />}
       {bulk && selectedKeys.length === 0 && <p className="no-print mb-2 text-xs text-muted-foreground">{vi ? 'Tick chọn các issue cần thay đổi hàng loạt.' : 'Tick the issues you want to change in bulk.'}</p>}
-      <div className="max-h-[70vh] overflow-auto rounded-md border border-border/60">
+
+      {/* Mobile card list (< md): avoids horizontal scrolling while preserving full detail + quick actions via drawer */}
+      <div className="space-y-2 md:hidden">
+        {bulk && sorted.length > 0 && (
+          <label className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs font-medium text-foreground">
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-primary" checked={allOn} onChange={toggleAll} />
+            <span>{allOn ? (vi ? 'Bỏ chọn tất cả' : 'Deselect all') : (vi ? `Chọn tất cả (${sorted.length})` : `Select all (${sorted.length})`)}</span>
+          </label>
+        )}
+        {sorted.map((r) => {
+          const mine = isMe(r.assignee)
+          const showDue = hasDueDates && !showDaysLate
+          const isOverdue = !!r.due && r.stage !== 'done' && r.due < today
+          const isPicked = picked.has(r.key)
+          return (
+            <div
+              key={r.key}
+              className={cn(
+                'flex items-start gap-2.5 rounded-lg border border-border/70 bg-card p-3 text-xs shadow-sm transition-colors',
+                mine && 'border-primary/35 bg-primary/[0.04]',
+                isPicked && 'border-primary bg-primary/10',
+              )}
+            >
+              {bulk && (
+                <input
+                  type="checkbox"
+                  checked={isPicked}
+                  onChange={(e) => onSelect(r.key, e.target.checked)}
+                  aria-label={vi ? `Chọn ${r.key}` : `Select ${r.key}`}
+                  className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailKey(r.key)}
+                className="min-w-0 flex-1 text-left focus:outline-none"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="shrink-0"><TypeIcon type={r.type} /></span>
+                    <span className="shrink-0 font-mono font-semibold text-primary">{r.key}</span>
+                    {r.parent?.key && (
+                      <span className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {r.parent.key}
+                      </span>
+                    )}
+                  </div>
+                  <div className="shrink-0"><PriorityBadge priority={r.priority} /></div>
+                </div>
+                <p className="mt-1 line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
+                  {r.summary}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <StageBadge stage={r.stage} status={r.status} lang={lang} />
+                  <AgingBadge stage={r.stage} statusChanged={r.statusChanged} updated={r.updated} lang={lang} />
+                  {showDaysLate && (r.days_late ?? 0) > 0 && (
+                    <span className="rounded-full bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive">
+                      {vi ? `Trễ ${r.days_late} ngày` : `${r.days_late}d late`}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground">
+                  <span className={cn('flex min-w-0 items-center gap-1 truncate', mine && 'font-medium text-primary')}>
+                    {mine && <MeBadge lang={lang} />}
+                    <span className="truncate">{assigneeLabel(r.assignee, lang)}</span>
+                  </span>
+                  {showDue && r.due && (
+                    <span className={cn('shrink-0 font-mono', isOverdue && 'font-semibold text-destructive')}>
+                      {fmtVN(r.due)}
+                    </span>
+                  )}
+                </div>
+              </button>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Desktop table (md+) */}
+      <div className="hidden max-h-[70vh] overflow-auto rounded-md border border-border/60 md:block">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm">
             <tr className="border-b text-left text-xs text-muted-foreground">
@@ -262,7 +341,13 @@ export function IssueTable({
           </tbody>
         </table>
       </div>
-      <IssueDetailDrawer issueKey={detailKey} onClose={() => setDetailKey(null)} lang={lang} />
+      <IssueDetailDrawer
+        issueKey={detailKey}
+        onClose={() => setDetailKey(null)}
+        lang={lang}
+        siblingKeys={sorted.map((r) => r.key)}
+        onSelectIssue={setDetailKey}
+      />
     </div>
   )
 }

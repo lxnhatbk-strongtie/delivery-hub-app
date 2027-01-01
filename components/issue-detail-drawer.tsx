@@ -18,6 +18,7 @@ import {
   useIssueEditMeta,
 } from '@/components/issue-quick-actions'
 import type { Lang } from '@/components/language-provider'
+import { useSwipeToClose } from '@/components/use-swipe-to-close'
 import { fetchJson } from '@/lib/api-client'
 import { triggerGlobalRefresh } from '@/lib/global-refresh'
 import { issueUrl, statusColor } from '@/lib/stages'
@@ -143,6 +144,8 @@ export function IssueDetailDrawer({
     return () => window.removeEventListener('keydown', onKey)
   }, [activeKey, commentsState, onClose])
 
+  const { swipeHandlers, swipeStyle } = useSwipeToClose(onClose, !!activeKey)
+
   if (!activeKey) return null
 
   const drillInto = (targetKey: string) => {
@@ -170,6 +173,8 @@ export function IssueDetailDrawer({
   const drawer = (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
+        {...swipeHandlers}
+        style={swipeStyle}
         className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
         onClick={(e) => e.stopPropagation()}
         role="dialog"

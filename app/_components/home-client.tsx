@@ -514,15 +514,15 @@ export function HomeClient() {
 
         {/* Portfolio KPI bar */}
         {!loading && !error && portfolioSummary.loaded > 0 && (
-          <div className="grid grid-cols-2 gap-2 rounded-lg border bg-card/80 p-2.5 text-xs sm:grid-cols-4">
-            <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-1.5">
-              <span className="text-muted-foreground">{vi ? 'Đang mở' : 'Open issues'}</span>
+          <div className="scrollbar-none flex snap-x snap-mandatory gap-2 overflow-x-auto rounded-lg border bg-card/80 p-2 text-xs sm:grid sm:grid-cols-4 sm:overflow-visible sm:p-2.5">
+            <div className="flex min-w-[138px] shrink-0 snap-start items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-1.5 sm:min-w-0">
+              <span className="text-muted-foreground">{vi ? 'Đang mở' : 'Open'}</span>
               <span className="font-mono text-sm font-bold text-foreground">
                 {portfolioSummary.openTotal.toLocaleString(locale)}
               </span>
             </div>
-            <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-1.5">
-              <span className="text-muted-foreground">{vi ? 'Đang Dev / QA' : 'In Dev / QA'}</span>
+            <div className="flex min-w-[148px] shrink-0 snap-start items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-1.5 sm:min-w-0">
+              <span className="text-muted-foreground">{vi ? 'Dev / QA' : 'Dev / QA'}</span>
               <span className="font-mono text-sm font-bold text-blue-600 dark:text-blue-400">
                 {portfolioSummary.activeDevQa.toLocaleString(locale)}
               </span>
@@ -532,7 +532,7 @@ export function HomeClient() {
               onClick={() => portfolioSummary.overdueProjects > 0 && setOverdueOnly((cur) => !cur)}
               disabled={portfolioSummary.overdueProjects === 0}
               className={cn(
-                'flex items-center justify-between rounded-md px-3 py-1.5 text-left transition-colors disabled:cursor-default',
+                'flex min-w-[140px] shrink-0 snap-start items-center justify-between gap-2 rounded-md px-3 py-1.5 text-left transition-colors disabled:cursor-default sm:min-w-0',
                 overdueOnly
                   ? 'bg-rose-500/15 ring-1 ring-inset ring-rose-500/40'
                   : 'bg-muted/30 hover:bg-accent/60 disabled:hover:bg-muted/30',
@@ -551,10 +551,10 @@ export function HomeClient() {
                 {portfolioSummary.overdueTotal.toLocaleString(locale)}
               </span>
             </button>
-            <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-1.5">
+            <div className="flex min-w-[142px] shrink-0 snap-start items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-1.5 sm:min-w-0">
               <span className="inline-flex items-center gap-1 text-muted-foreground">
                 <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
-                {vi ? 'Xong 7 ngày' : 'Done (7d)'}
+                {vi ? 'Xong 7d' : 'Done 7d'}
               </span>
               <span className="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
                 +{portfolioSummary.doneWeekTotal.toLocaleString(locale)}

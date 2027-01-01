@@ -154,9 +154,36 @@ function applyAppBadge(): void {
   }
 }
 
+type BadgeListener = (snapshot: Readonly<Record<BadgeSource, number>>) => void
+const listeners = new Set<BadgeListener>()
+
+function notifyBadgeListeners(): void {
+  const snapshot: Readonly<Record<BadgeSource, number>> = { ...counts }
+  for (const fn of listeners) {
+    try {
+      fn(snapshot)
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function getNotificationBadgeCounts(): Readonly<Record<BadgeSource, number>> {
+  return { ...counts }
+}
+
+export function subscribeNotificationBadges(listener: BadgeListener): () => void {
+  listeners.add(listener)
+  listener({ ...counts })
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 export function setNotificationBadgeCount(source: BadgeSource, count: number): void {
   counts[source] = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
   applyAppBadge()
+  notifyBadgeListeners()
 }
 
 export function refreshAppBadge(): void {

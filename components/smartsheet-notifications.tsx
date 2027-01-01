@@ -246,7 +246,7 @@ export function SmartsheetNotifications() {
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={vi ? 'Đóng' : 'Close'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -393,7 +393,7 @@ export function SmartsheetNotifications() {
         title={label}
         aria-label={unread ? `${label}: ${unread} ${vi ? 'chưa đọc' : 'unread'}` : label}
         aria-expanded={open}
-        className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:h-8 sm:w-8"
       >
         {loading ? (
           <Loader2 className="h-4 w-4 animate-spin" />

@@ -500,13 +500,13 @@ export function MyWorkClient() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               {projects.length > 1 && (
                 <select
                   value={projectFilter}
                   onChange={(e) => setProjectFilter(e.target.value)}
                   aria-label={vi ? 'Lọc theo dự án' : 'Filter by project'}
-                  className="h-9 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  className="h-10 w-full rounded-md border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:h-9 sm:w-auto"
                 >
                   <option value="" className="bg-card text-foreground">{vi ? 'Mọi dự án' : 'All projects'}</option>
                   {projects.map((p) => (

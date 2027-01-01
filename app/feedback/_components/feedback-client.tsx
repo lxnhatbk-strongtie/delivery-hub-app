@@ -541,30 +541,137 @@ export function FeedbackClient() {
             )}
           </div>
 
-          <div className="print-card space-y-3 rounded-lg bg-card p-5 shadow-sm">
-            <div className="no-print flex flex-wrap items-end gap-2 text-xs">
-              <div className="relative">
+          <div className="print-card space-y-3 rounded-lg bg-card p-3.5 shadow-sm sm:p-5">
+            <div className="no-print flex flex-col gap-2 text-xs sm:flex-row sm:flex-wrap sm:items-end">
+              <div className="relative w-full sm:w-72">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} aria-label={vi ? 'Tìm kiếm phản hồi' : 'Search feedback'} placeholder={vi ? 'Tìm ID, nội dung, người gửi, JIRA key…' : 'Search ID, text, submitter, JIRA key…'} className="h-9 w-72 pl-8" />
+                <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} aria-label={vi ? 'Tìm kiếm phản hồi' : 'Search feedback'} placeholder={vi ? 'Tìm ID, nội dung, người gửi, JIRA key…' : 'Search ID, text, submitter, JIRA key…'} className="h-9 w-full pl-8" />
               </div>
-              <label className="flex flex-col gap-1">
-                <span className="text-muted-foreground">{vi ? 'Từ ngày' : 'From'}</span>
-                <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(0) }} className="h-9 w-40" />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-muted-foreground">{vi ? 'Đến ngày' : 'To'}</span>
-                <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(0) }} className="h-9 w-40" />
-              </label>
-              {dirty && (
-                <Button variant="ghost" size="sm" className="h-9" onClick={reset}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />{vi ? 'Xóa lọc' : 'Clear'}</Button>
-              )}
-              <span className="ml-auto pb-2 text-muted-foreground">{filtered.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} / {byApp.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'phản hồi' : 'feedback'}</span>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">{vi ? 'Từ ngày' : 'From'}</span>
+                  <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(0) }} className="h-9 w-full sm:w-40" />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-muted-foreground">{vi ? 'Đến ngày' : 'To'}</span>
+                  <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(0) }} className="h-9 w-full sm:w-40" />
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-2 sm:ml-auto">
+                {dirty && (
+                  <Button variant="ghost" size="sm" className="h-9" onClick={reset}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />{vi ? 'Xóa lọc' : 'Clear'}</Button>
+                )}
+                <span className="text-muted-foreground sm:pb-2">{filtered.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} / {byApp.length.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'phản hồi' : 'feedback'}</span>
+              </div>
             </div>
 
             {rows.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">{vi ? 'Không có feedback phù hợp.' : 'No matching feedback.'}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              {/* Mobile card list (< md) */}
+              <div className="space-y-2.5 md:hidden">
+                {rows.map((i) => {
+                  const jira = getJira(i)
+                  const driftTarget = getDriftTarget(i)
+                  const rowSaving = saving === `${i.appId}-${i.rowId}`
+                  return (
+                    <article
+                      key={`${i.appId}-${i.rowId}`}
+                      className={cn(
+                        'rounded-lg border border-border/70 bg-muted/15 p-3 text-xs shadow-sm',
+                        driftTarget && 'border-amber-500/50 bg-amber-500/5',
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="shrink-0 font-mono font-semibold text-muted-foreground">{i.id}</span>
+                          <span className="truncate rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                            {i.app}
+                          </span>
+                          {i.version && <span className="shrink-0 font-mono text-[10px] text-muted-foreground">v{i.version}</span>}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <select
+                            value={i.stage}
+                            disabled={rowSaving || !!syncProgress}
+                            onChange={(e) => changeStatus(i, e.target.value as FeedbackStatus)}
+                            aria-label={vi ? 'Đổi trạng thái' : 'Change status'}
+                            className={cn('h-7 cursor-pointer rounded px-2 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60', FEEDBACK_STATUSES.find((x) => x.id === i.stage)?.soft)}
+                          >
+                            {FEEDBACK_STATUSES.map((st) => <option key={st.id} value={st.id} className="bg-card text-foreground">{st.label[lang]}</option>)}
+                          </select>
+                          {rowSaving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveFeedbackRef({ appId: i.appId, rowId: i.rowId })}
+                        className="mt-2 block w-full text-left focus:outline-none"
+                      >
+                        <div className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
+                          {i.title || '—'}
+                        </div>
+                        {i.notes && (
+                          <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                            {i.notes}
+                          </div>
+                        )}
+                      </button>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2">
+                        {i.jiraKey ? (
+                          <button
+                            type="button"
+                            onClick={() => setDetailKey(i.jiraKey)}
+                            className="inline-flex items-center gap-1 rounded border bg-background px-2 py-0.5 font-mono text-[11px] font-semibold text-primary hover:border-primary"
+                          >
+                            {i.jiraKey}
+                            <PanelRightOpen className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setCreateTarget(i)}
+                            className="inline-flex items-center gap-1 rounded border border-dashed border-primary/50 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {vi ? 'Tạo JIRA' : 'Create JIRA'}
+                          </button>
+                        )}
+                        {jira && (
+                          <span className={cn('inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium', statusColor(jira.status, jira.statusCategory))}>
+                            {jira.status}
+                          </span>
+                        )}
+                        {driftTarget && (
+                          <button
+                            type="button"
+                            disabled={rowSaving}
+                            onClick={() => changeStatus(i, driftTarget)}
+                            className="inline-flex items-center gap-1 rounded border border-amber-500/50 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300"
+                          >
+                            <ArrowRightLeft className="h-2.5 w-2.5" />
+                            {vi ? 'Đồng bộ' : 'Sync'}
+                          </button>
+                        )}
+                        {i.attachments.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            <Paperclip className="h-2.5 w-2.5" />
+                            {i.attachments.length}
+                          </span>
+                        )}
+                        <span className="ml-auto truncate text-[11px] text-muted-foreground">
+                          {i.submittedBy ? `${i.submittedBy.split('@')[0]} · ` : ''}{i.date ? fmtVN(i.date) : ''}
+                        </span>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full text-left text-sm">
                   <thead className="text-xs text-muted-foreground">
                     <tr className="border-b">
@@ -757,6 +864,7 @@ export function FeedbackClient() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
 
             {pages > 1 && (
