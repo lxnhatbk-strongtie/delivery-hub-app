@@ -274,14 +274,24 @@ function CommentCard({
           <PopoverTrigger asChild>
             <button
               type="button"
+              disabled={!!reactingKey?.startsWith(`${c.id}:`)}
               title={vi ? 'Thêm cảm xúc' : 'Add reaction'}
               aria-label={vi ? 'Thêm cảm xúc' : 'Add reaction'}
-              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground disabled:opacity-60"
             >
-              <SmilePlus className="h-3.5 w-3.5" />
+              {reactingKey?.startsWith(`${c.id}:`) ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+              ) : (
+                <SmilePlus className="h-3.5 w-3.5" />
+              )}
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-1" align="start" side="top">
+          <PopoverContent
+            className="w-auto p-1"
+            align="start"
+            side="top"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center gap-0.5">
               {REACTION_EMOJIS.map((emoji) => (
                 <button

@@ -1,4 +1,11 @@
 import { NextResponse } from 'next/server'
+import {
+  COMMENT_REACTION_PROP,
+  ISSUE_REACTION_PROP,
+  mergeReactionMaps,
+  normalizeIssueReactionsMap,
+  normalizeReactionMap,
+} from '@/lib/comment-reactions'
 import { extractCommentParentId } from '@/lib/comment-threads'
 import { errorResponse, getJiraConfig, jiraFetch, type JiraConfig } from '@/lib/jira'
 
@@ -87,28 +94,21 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
     const cfg = await getJiraConfig()
     const k = encodeURIComponent(key)
     const fields = 'summary,description,status,priority,assignee,reporter,issuetype,duedate,created,updated,statuscategorychangedate,fixVersions,labels,parent,subtasks'
-    const [data, rawComments, me] = await Promise.all([
+    const [data, rawComments, me, issueReactionsProp] = await Promise.all([
       jiraFetch<any>(cfg, `/rest/api/3/issue/${k}?fields=${fields}`, { cacheable: false }),
       fetchIssueComments(cfg, k),
       jiraFetch<{ accountId?: string }>(cfg, '/rest/api/3/myself', { cacheable: true }).catch(() => null),
+      jiraFetch<{ value?: unknown }>(cfg, `/rest/api/3/issue/${k}/properties/${ISSUE_REACTION_PROP}`, { cacheable: false }).catch(() => null),
     ])
     const f = data?.fields ?? {}
+    const issueReactions = normalizeIssueReactionsMap(issueReactionsProp?.value)
     const comments = rawComments.map((c) => {
+      const id = String(c.id ?? '')
       const props: any[] = Array.isArray(c.properties) ? c.properties : []
-      const reactionProp = props.find((p) => p?.key === 'delivery-hub-reactions')?.value
-      const reactions: Record<string, { id: string; name: string }[]> = {}
-      if (reactionProp && typeof reactionProp === 'object' && !Array.isArray(reactionProp)) {
-        for (const [emoji, list] of Object.entries(reactionProp as Record<string, unknown>)) {
-          if (!Array.isArray(list)) continue
-          const users = list
-            .filter((u): u is { id: unknown; name?: unknown } => !!u && typeof u === 'object' && 'id' in u)
-            .map((u) => ({ id: String(u.id ?? '').trim(), name: String(u.name ?? '').trim() || 'User' }))
-            .filter((u) => u.id)
-          if (users.length > 0) reactions[emoji] = users
-        }
-      }
+      const commentReactions = normalizeReactionMap(props.find((p) => p?.key === COMMENT_REACTION_PROP)?.value)
+      const reactions = mergeReactionMaps(commentReactions, issueReactions[id])
       return {
-        id: String(c.id ?? ''),
+        id,
         parentId: extractCommentParentId(c),
         author: String(c.author?.displayName ?? 'Unknown'),
         authorAccountId: c.author?.accountId ? String(c.author.accountId) : null,
