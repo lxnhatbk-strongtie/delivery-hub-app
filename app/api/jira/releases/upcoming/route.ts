@@ -20,9 +20,24 @@ export async function GET() {
         .filter((v: any) => !v?.released && !v?.archived && typeof v?.releaseDate === 'string' && v.releaseDate >= today)
         .map((v: any) => {
           const st = v?.issuesStatusForFixVersion ?? {};
-          const done = st?.done ?? 0;
-          const total = (st?.toDo ?? 0) + (st?.unmapped ?? 0) + (st?.inProgress ?? 0) + done;
-          return { done, total, project: p.key, projectName: p.name, version: String(v.name ?? ''), releaseDate: v.releaseDate as string, description: String(v.description ?? ''), lead: p.lead };
+          const toDo = Number(st?.toDo ?? 0) || 0;
+          const inProgress = Number(st?.inProgress ?? 0) || 0;
+          const unmapped = Number(st?.unmapped ?? 0) || 0;
+          const done = Number(st?.done ?? 0) || 0;
+          const total = toDo + unmapped + inProgress + done;
+          return {
+            done,
+            toDo,
+            inProgress,
+            unmapped,
+            total,
+            project: p.key,
+            projectName: p.name,
+            version: String(v.name ?? ''),
+            releaseDate: v.releaseDate as string,
+            description: String(v.description ?? ''),
+            lead: p.lead,
+          };
         });
     });
     const releases = lists.flat().sort((a, b) => a.releaseDate.localeCompare(b.releaseDate) || a.project.localeCompare(b.project)).slice(0, MAX_ITEMS);

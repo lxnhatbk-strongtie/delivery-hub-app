@@ -132,7 +132,7 @@ export function HomeClient() {
 
       <UnreadMentionsStrip lang={lang} onOpenIssue={setDrawerKey} />
 
-      <UpcomingReleases lang={lang} />
+      <UpcomingReleases lang={lang} pinned={pinned} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="inline-flex rounded-lg bg-card p-1 shadow-sm" role="tablist">
