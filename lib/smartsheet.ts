@@ -30,7 +30,8 @@ export type FeedbackItem = {
 export type FeedbackApp = { id: string; name: string; code: string; sheetId: string; url: string; total: number; error?: string }
 
 type Cell = { columnId: number; value?: unknown; displayValue?: string }
-type SheetResponse = { name: string; permalink?: string; columns: { id: number; title: string }[]; rows: { id: number; cells: Cell[] }[] }
+type SheetColumn = { id: number; title: string; type?: string; options?: string[] }
+type SheetResponse = { name: string; permalink?: string; columns: SheetColumn[]; rows: { id: number; cells: Cell[] }[] }
 type SmartsheetConfig = {
   ownerKey: string
   token: string | null
@@ -240,6 +241,45 @@ export async function attachmentUrl(appId: string, attachmentId: string | number
   return body.url
 }
 
+async function loadSheetWithRow(cfg: SmartsheetConfig, sheetId: string, rowId: number): Promise<SheetResponse> {
+  const cached = await loadSheet(cfg, sheetId, false)
+  if (cached.rows.some((r) => r.id === rowId)) return cached
+  const fresh = await loadSheet(cfg, sheetId, true)
+  if (!fresh.rows.some((r) => r.id === rowId)) {
+    throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
+  }
+  return fresh
+}
+
+function resolveStatusWriteValue(col: SheetColumn, status: FeedbackStatus, fallbackValue: string): string {
+  const options = Array.isArray(col.options)
+    ? col.options.filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
+    : []
+  if (options.length === 0) return fallbackValue
+  const exact = options.find((o) => o.trim().toLowerCase() === fallbackValue.trim().toLowerCase())
+  if (exact) return exact
+  const matched = options.find((o) => classifyFeedback(o) === status)
+  return matched ?? fallbackValue
+}
+
+function patchCachedCell(ownerKey: string, sheetId: string, rowId: number, columnId: number, value: string): void {
+  const key = cacheKey(ownerKey, sheetId)
+  const hit = sheetCache.get(key)
+  if (!hit) return
+  const row = hit.sheet.rows.find((r) => r.id === rowId)
+  if (!row) {
+    sheetCache.delete(key)
+    return
+  }
+  const cell = row.cells.find((c) => c.columnId === columnId)
+  if (cell) {
+    cell.value = value
+    cell.displayValue = value
+  } else {
+    row.cells.push({ columnId, value, displayValue: value })
+  }
+}
+
 export async function verifyFeedbackRow(appId: string, rowId: number): Promise<void> {
   if (!Number.isSafeInteger(rowId) || rowId <= 0) {
     throw new SmartsheetError('Row ID không hợp lệ.', 'BAD_REQUEST', 400)
@@ -247,10 +287,7 @@ export async function verifyFeedbackRow(appId: string, rowId: number): Promise<v
   const cfg = await getSmartsheetConfig()
   const app = cfg.apps.find((a) => a.id === appId)
   if (!app) throw new SmartsheetError('Ứng dụng không hợp lệ.', 'BAD_REQUEST', 400)
-  const sheet = await loadSheet(cfg, app.sheetId, false)
-  if (!sheet.rows.some((r) => r.id === rowId)) {
-    throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
-  }
+  await loadSheetWithRow(cfg, app.sheetId, rowId)
 }
 
 export async function setFeedbackStatus(appId: string, rowId: number, status: FeedbackStatus): Promise<string> {
@@ -258,12 +295,12 @@ export async function setFeedbackStatus(appId: string, rowId: number, status: Fe
   const cfg = await getSmartsheetConfig()
   const token = requireToken(cfg)
   const app = cfg.apps.find((a) => a.id === appId)
-  const value = app?.writeStatus[status]
-  if (!app || !value) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
-  const sheet = await loadSheet(cfg, app.sheetId, false)
+  const defaultValue = app?.writeStatus[status]
+  if (!app || !defaultValue) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
+  const sheet = await loadSheetWithRow(cfg, app.sheetId, rowId)
   const col = sheet.columns.find((c) => FIELDS.status.test(c.title.trim()))
   if (!col) throw new SmartsheetError('Không tìm thấy cột Status trong sheet.', 'BAD_REQUEST', 422)
-  if (!sheet.rows.some((r) => r.id === rowId)) throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
+  const value = resolveStatusWriteValue(col, status, defaultValue)
   const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(app.sheetId)}/rows`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -273,7 +310,7 @@ export async function setFeedbackStatus(appId: string, rowId: number, status: Fe
     const err = (await res.json().catch(() => ({}))) as { message?: string }
     throw new SmartsheetError(`Smartsheet từ chối cập nhật: ${err.message ?? res.status}`, 'SMARTSHEET', res.status === 403 ? 403 : 502)
   }
-  clearSmartsheetCacheFor(cfg.ownerKey)
+  patchCachedCell(cfg.ownerKey, app.sheetId, rowId, col.id, value)
   return value
 }
 
@@ -283,20 +320,20 @@ export async function setFeedbackJiraKey(appId: string, rowId: number, jiraKey: 
   const token = requireToken(cfg)
   const app = cfg.apps.find((a) => a.id === appId)
   if (!app || !jiraKey.trim()) throw new SmartsheetError('Tham số không hợp lệ.', 'BAD_REQUEST', 400)
-  const sheet = await loadSheet(cfg, app.sheetId, false)
+  const sheet = await loadSheetWithRow(cfg, app.sheetId, rowId)
   const col = sheet.columns.find((c) => FIELDS.jiraKey.test(c.title.trim()))
   if (!col) throw new SmartsheetError('Không tìm thấy cột Issue Key trong sheet.', 'BAD_REQUEST', 422)
-  if (!sheet.rows.some((r) => r.id === rowId)) throw new SmartsheetError('Không tìm thấy dòng feedback.', 'BAD_REQUEST', 404)
+  const cleanKey = jiraKey.trim()
   const res = await smartsheetFetch(`https://api.smartsheet.com/2.0/sheets/${encodeURIComponent(app.sheetId)}/rows`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify([{ id: rowId, cells: [{ columnId: col.id, value: jiraKey.trim() }] }]),
+    body: JSON.stringify([{ id: rowId, cells: [{ columnId: col.id, value: cleanKey }] }]),
   })
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { message?: string }
     throw new SmartsheetError(`Smartsheet từ chối cập nhật Issue Key: ${err.message ?? res.status}`, 'SMARTSHEET', res.status === 403 ? 403 : 502)
   }
-  clearSmartsheetCacheFor(cfg.ownerKey)
+  patchCachedCell(cfg.ownerKey, app.sheetId, rowId, col.id, cleanKey)
 }
 
 const text = (c?: Cell): string => {

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ExternalLink, Loader2, PanelRightOpen, Send } from 'lucide-react'
+import { Check, Copy, ExternalLink, Loader2, PanelRightOpen, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { TypeIcon } from '@/components/issue-badges'
 import { IssueKeyLink } from '@/components/issue-key-link'
@@ -27,6 +27,8 @@ export function EditableRow({
   selected,
   onSelect,
   onOpenDetail,
+  compact = false,
+  active = false,
 }: {
   r: IssueRowData
   baseUrl: string
@@ -40,6 +42,8 @@ export function EditableRow({
   selected: boolean
   onSelect: (key: string, on: boolean) => void
   onOpenDetail?: (key: string) => void
+  compact?: boolean
+  active?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [optsLoading, setOptsLoading] = useState(false)
@@ -47,6 +51,7 @@ export function EditableRow({
   const [summary, setSummary] = useState(r.summary)
   const [comment, setComment] = useState('')
   const [mentions, setMentions] = useState<{ accountId: string; name: string }[]>([])
+  const [copiedKey, setCopiedKey] = useState(false)
   const url = `/api/jira/issue/${encodeURIComponent(r.key)}`
   const lang: Lang = vi ? 'vi' : 'en'
 
@@ -101,17 +106,35 @@ export function EditableRow({
     }
   }
 
-  const pad = 'py-2'
+  const copyKey = () => {
+    try {
+      void navigator.clipboard.writeText(r.key)
+      setCopiedKey(true)
+      window.setTimeout(() => setCopiedKey(false), 1200)
+    } catch {
+      // ignore clipboard errors
+    }
+  }
+
+  const pad = compact ? 'py-1' : 'py-2'
 
   return (
-    <tr onMouseEnter={() => { if (!opts && !optsLoading) void loadOpts() }} className={cn('group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40', mine && 'bg-primary/5', selected && 'bg-primary/10')}>
+    <tr
+      onMouseEnter={() => { if (!opts && !optsLoading) void loadOpts() }}
+      className={cn(
+        'group border-b border-border/60 transition-colors last:border-0 hover:bg-muted/40',
+        mine && 'bg-primary/5',
+        selected && 'bg-primary/10',
+        active && 'bg-primary/10 ring-1 ring-inset ring-primary/35',
+      )}
+    >
       {selectable && (
         <td className={cn('px-2 align-top', pad)}>
           <input type="checkbox" className="mt-1.5 h-4 w-4 cursor-pointer accent-primary" checked={selected} onChange={(e) => onSelect(r.key, e.target.checked)} aria-label={r.key} />
         </td>
       )}
       <td className={cn('w-6 px-1.5 align-top', pad)}><TypeIcon type={r.type} /></td>
-      <td className={cn('w-[108px] whitespace-nowrap px-2 align-top', pad)}>
+      <td className={cn('w-[120px] whitespace-nowrap px-2 align-top', pad)}>
         <div className="flex items-center gap-1">
           <IssueKeyLink baseUrl={baseUrl} issueKey={r.key} />
           {onOpenDetail && (
@@ -119,12 +142,21 @@ export function EditableRow({
               type="button"
               onClick={() => onOpenDetail(r.key)}
               title={vi ? 'Xem chi tiết & comment' : 'View details & comments'}
-              className="rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100"
+              className="rounded p-0.5 text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-primary group-hover:opacity-100 focus-visible:opacity-100"
               aria-label={vi ? `Xem chi tiết ${r.key}` : `View details ${r.key}`}
             >
               <PanelRightOpen className="h-3.5 w-3.5" />
             </button>
           )}
+          <button
+            type="button"
+            onClick={copyKey}
+            title={vi ? `Sao chép ${r.key}` : `Copy ${r.key}`}
+            aria-label={vi ? `Sao chép ${r.key}` : `Copy ${r.key}`}
+            className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+          >
+            {copiedKey ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+          </button>
         </div>
       </td>
       <td className={cn('w-[24%] min-w-[190px] max-w-[320px] px-2 align-top', pad)}>

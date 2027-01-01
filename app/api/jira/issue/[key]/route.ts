@@ -122,6 +122,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ key: string }
       transitionId = tid;
     }
 
+    if (Object.keys(fields).length === 0 && !transitionId) {
+      return bad('Không có trường nào để cập nhật.');
+    }
+
     let mutated = false;
     try {
       if (Object.keys(fields).length) {

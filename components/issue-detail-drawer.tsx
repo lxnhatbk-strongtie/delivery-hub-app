@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, MessageSquare, RefreshCw, User, X } from 'lucide-react'
+import { ArrowLeft, Calendar, Check, ChevronLeft, ChevronRight, Copy, ExternalLink, Loader2, Maximize2, MessageSquare, Minimize2, RefreshCw, User, X } from 'lucide-react'
 import { AdfContent, type AdfNode } from '@/components/adf-content'
 import {
   IssueCommentForm,
@@ -18,6 +18,7 @@ import {
   useIssueEditMeta,
 } from '@/components/issue-quick-actions'
 import type { Lang } from '@/components/language-provider'
+import { useResizableDrawer } from '@/components/use-resizable-drawer'
 import { useSwipeToClose } from '@/components/use-swipe-to-close'
 import { fetchJson } from '@/lib/api-client'
 import { triggerGlobalRefresh } from '@/lib/global-refresh'
@@ -94,12 +95,15 @@ export function IssueDetailDrawer({
     )
   }, [])
 
-  const { meta: editMeta, loading: metaLoading } = useIssueEditMeta(activeKey)
+  const { meta: editMeta, loading: metaLoading, reload: reloadMeta } = useIssueEditMeta(activeKey)
 
   const handleFieldUpdated = useCallback(() => {
-    if (activeKey) load(activeKey)
+    if (activeKey) {
+      load(activeKey)
+      reloadMeta()
+    }
     triggerGlobalRefresh()
-  }, [activeKey, load])
+  }, [activeKey, load, reloadMeta])
 
   const commentsState = useIssueComments({
     issueKey: activeKey,
@@ -145,6 +149,7 @@ export function IssueDetailDrawer({
   }, [activeKey, commentsState, onClose])
 
   const { swipeHandlers, swipeStyle } = useSwipeToClose(onClose, !!activeKey)
+  const { width: drawerWidth, isWide, isResizing, toggleWide, resetWidth, onResizePointerDown } = useResizableDrawer()
 
   if (!activeKey) return null
 
@@ -174,13 +179,25 @@ export function IssueDetailDrawer({
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px] dark:bg-black/60" onClick={onClose}>
       <aside
         {...swipeHandlers}
-        style={swipeStyle}
-        className="flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover"
+        style={{ ...swipeStyle, ['--drawer-width' as string]: `${drawerWidth}px` }}
+        className={cn(
+          'relative flex h-dvh w-full max-w-2xl flex-col border-l bg-card shadow-2xl dark:bg-popover lg:w-[var(--drawer-width)] lg:max-w-[calc(100vw-4rem)]',
+          !isResizing && 'lg:transition-[width] lg:duration-150',
+        )}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={activeKey}
       >
+        <div
+          onPointerDown={onResizePointerDown}
+          onDoubleClick={resetWidth}
+          title={vi ? 'Kéo để đổi chiều rộng (nhấp đúp để đặt lại)' : 'Drag to resize (double-click to reset)'}
+          className="group absolute inset-y-0 -left-1.5 z-20 hidden w-3 cursor-col-resize items-center justify-center lg:flex"
+          aria-hidden="true"
+        >
+          <span className="h-12 w-1 rounded-full bg-border/0 transition-colors group-hover:bg-primary/60 group-active:bg-primary" />
+        </div>
         <div className="shrink-0 border-b bg-card/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm dark:bg-popover/95">
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3.5">
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
@@ -246,6 +263,15 @@ export function IssueDetailDrawer({
                   </button>
                 </div>
               )}
+              <button
+                type="button"
+                onClick={toggleWide}
+                title={isWide ? (vi ? 'Thu hẹp khung xem' : 'Normal width') : (vi ? 'Mở rộng khung xem' : 'Wide view')}
+                aria-label={isWide ? (vi ? 'Thu hẹp khung xem' : 'Normal width') : (vi ? 'Mở rộng khung xem' : 'Wide view')}
+                className="hidden h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:inline-flex"
+              >
+                {isWide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
               <button
                 type="button"
                 onClick={() => load(activeKey)}

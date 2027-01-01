@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AtSign,
   Calendar,
@@ -108,6 +108,56 @@ export function MyWorkClient() {
   const [detail, setDetail] = useState<IssueDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
+  const [splitPct, setSplitPct] = useState<number>(42)
+  const splitContainerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem('delivery-hub-mywork-split')
+        const parsed = raw ? Number(raw) : NaN
+        if (Number.isFinite(parsed) && parsed >= 28 && parsed <= 58) setSplitPct(parsed)
+      } catch {
+        // ignore storage errors
+      }
+    })
+  }, [])
+
+  const onSplitPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || window.innerWidth < 1024) return
+    const container = splitContainerRef.current
+    if (!container) return
+    e.preventDefault()
+    const rect = container.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const prevCursor = document.body.style.cursor
+    const prevSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    let latest = splitPct
+    const onMove = (ev: PointerEvent) => {
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100
+      latest = Math.round(Math.min(58, Math.max(28, pct)) * 10) / 10
+      setSplitPct(latest)
+    }
+    const onUp = () => {
+      document.body.style.cursor = prevCursor
+      document.body.style.userSelect = prevSelect
+      try { localStorage.setItem('delivery-hub-mywork-split', String(latest)) } catch {}
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }, [splitPct])
+
+  const resetSplit = useCallback(() => {
+    setSplitPct(42)
+    try { localStorage.setItem('delivery-hub-mywork-split', '42') } catch {}
+  }, [])
 
   const loadMentions = useCallback(async () => {
     setLoading(true)
@@ -341,16 +391,22 @@ export function MyWorkClient() {
   const currentRawCount = view === 'mentions' ? mentions.length : focusIssues.length
   const currentFilteredCount = view === 'mentions' ? filteredGroups.length : filteredFocus.length
 
-  const { meta: editMeta, loading: metaLoading } = useIssueEditMeta(activeKey)
+  const { meta: editMeta, loading: metaLoading, reload: reloadMeta } = useIssueEditMeta(activeKey)
 
   const handleIssueUpdated = useCallback(() => {
-    if (activeKey) void loadDetail(activeKey)
+    if (activeKey) {
+      void loadDetail(activeKey)
+      reloadMeta()
+    }
     void loadAll()
-  }, [activeKey, loadDetail, loadAll])
+  }, [activeKey, loadDetail, loadAll, reloadMeta])
 
   useGlobalRefresh(() => {
     void loadAll()
-    if (activeKey) void loadDetail(activeKey)
+    if (activeKey) {
+      void loadDetail(activeKey)
+      reloadMeta()
+    }
   })
 
   return (
@@ -558,8 +614,12 @@ export function MyWorkClient() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="flex flex-col rounded-lg border bg-card shadow-sm lg:col-span-5 lg:max-h-[calc(100vh-270px)] lg:overflow-y-auto">
+            <div
+              ref={splitContainerRef}
+              style={{ ['--split-left' as string]: `${splitPct}%` }}
+              className="flex flex-col gap-4 lg:flex-row lg:items-stretch lg:gap-0"
+            >
+              <div className="flex flex-col rounded-lg border bg-card shadow-sm lg:max-h-[calc(100vh-270px)] lg:w-[var(--split-left)] lg:shrink-0 lg:overflow-y-auto">
                 <ul className="divide-y">
                   {view === 'mentions' ? (
                     filteredGroups.map((group) => {
@@ -711,7 +771,17 @@ export function MyWorkClient() {
                 </ul>
               </div>
 
-              <div className="hidden max-h-[calc(100vh-270px)] flex-col overflow-hidden rounded-lg border bg-card shadow-sm lg:col-span-7 lg:flex">
+              <div
+                onPointerDown={onSplitPointerDown}
+                onDoubleClick={resetSplit}
+                title={vi ? 'Kéo để chia lại khung (nhấp đúp để đặt lại)' : 'Drag to resize split pane (double-click to reset)'}
+                className="group hidden w-4 shrink-0 cursor-col-resize items-center justify-center lg:flex"
+                aria-hidden="true"
+              >
+                <span className="h-12 w-1 rounded-full bg-border transition-colors group-hover:bg-primary/70 group-active:bg-primary" />
+              </div>
+
+              <div className="hidden max-h-[calc(100vh-270px)] flex-col overflow-hidden rounded-lg border bg-card shadow-sm lg:flex lg:min-w-0 lg:flex-1">
                 {!activeKey ? (
                   <div className="flex flex-1 items-center justify-center p-10 text-sm text-muted-foreground">
                     {view === 'mentions'

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Send } from 'lucide-react'
 import { toast } from 'sonner'
 import { MentionCommentInput } from '@/components/mention-comment-input'
+import { triggerGlobalRefresh } from '@/lib/global-refresh'
 import { classifyStage } from '@/lib/stages'
 import { cn } from '@/lib/utils'
 import { AssigneeSelect } from './assignee-select'
@@ -75,7 +76,7 @@ export function BulkBar({
       else if (parentChoice !== 'nochange') { body.parent = parentChoice.key; patch.parent = parentChoice }
       try {
         if (Object.keys(body).length) { await callJira(url, 'PATCH', body); onSaved(key, patch) }
-        if (text) await callJira(`${url}/comment`, 'POST', { body: text, mentions })
+        if (text && !skip) await callJira(`${url}/comment`, 'POST', { body: text, mentions })
         ;(skip ? skipped : ok).push(key)
       } catch (e) {
         failed.push(`${key}: ${e instanceof Error ? e.message : 'Error'}`)
@@ -84,7 +85,10 @@ export function BulkBar({
       }
     })
     setProgress(null)
-    if (ok.length) toast.success(vi ? `Đã cập nhật ${ok.length} issue trên JIRA` : `Updated ${ok.length} issue(s) in JIRA`)
+    if (ok.length) {
+      toast.success(vi ? `Đã cập nhật ${ok.length} issue trên JIRA` : `Updated ${ok.length} issue(s) in JIRA`)
+      triggerGlobalRefresh()
+    }
     if (skipped.length) toast.warning(vi ? `Không chuyển được sang "${status}" (workflow không cho phép): ${skipped.join(', ')}` : `Cannot transition to "${status}" (not allowed by workflow): ${skipped.join(', ')}`, { duration: 10000 })
     if (failed.length) toast.error(failed.join('\n'), { duration: 12000 })
     if (!failed.length) { setStatus(''); setAssignee(''); setPriority(''); setParentChoice('nochange'); setComment(''); setMentions([]); setOpts(null); onDone() }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, Loader2, Search, Tag, User, UserCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,6 +25,11 @@ type IssueEditMeta = {
 export function useIssueEditMeta(issueKey: string | null) {
   const [meta, setMeta] = useState<IssueEditMeta | null>(null)
   const [loading, setLoading] = useState(false)
+  const [reloadTick, setReloadTick] = useState(0)
+
+  const reload = useCallback(() => {
+    setReloadTick((t) => t + 1)
+  }, [])
 
   useEffect(() => {
     if (!issueKey) {
@@ -44,15 +49,15 @@ export function useIssueEditMeta(issueKey: string | null) {
         }
       })
       .catch(() => {
-        if (alive) setMeta({ transitions: [], users: [], versions: [] })
+        if (alive) setMeta((cur) => cur ?? { transitions: [], users: [], versions: [] })
       })
       .finally(() => {
         if (alive) setLoading(false)
       })
     return () => { alive = false }
-  }, [issueKey])
+  }, [issueKey, reloadTick])
 
-  return { meta, loading }
+  return { meta, loading, reload }
 }
 
 export function StatusQuickSelect({

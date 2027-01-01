@@ -74,18 +74,23 @@ export function AppShell({
         />
       )}
 
-      {/* Navigation sidebar: sits below the top header on desktop; collapses cleanly without moving the logo */}
+      {/* Navigation sidebar: sits below the top header on desktop; collapses cleanly into a 64px icon rail */}
       <aside
         role={sidebarOpen ? 'dialog' : undefined}
         aria-modal={sidebarOpen ? 'true' : undefined}
         aria-label={lang === 'vi' ? 'Menu điều hướng' : 'Navigation menu'}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-[hsl(var(--surface-chrome)/0.96)] pt-[env(safe-area-inset-top)] backdrop-blur-sm transition-[transform,opacity] duration-normal ease-out lg:top-14 lg:z-30 lg:pt-0 print:hidden',
+          'fixed inset-y-0 left-0 z-50 w-60 border-r border-border/80 bg-[hsl(var(--surface-chrome)/0.96)] pt-[env(safe-area-inset-top)] backdrop-blur-sm transition-[width,transform] duration-normal ease-out lg:top-14 lg:z-30 lg:pt-0 print:hidden',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full',
-          collapsed ? 'lg:-translate-x-full lg:opacity-0 lg:pointer-events-none' : 'lg:translate-x-0 lg:opacity-100',
+          collapsed ? 'lg:w-16 lg:translate-x-0' : 'lg:w-60 lg:translate-x-0',
         )}
       >
-        <div className="relative flex h-full flex-col overflow-y-auto px-3 py-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <div
+          className={cn(
+            'relative flex h-full flex-col overflow-y-auto px-3 py-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))]',
+            collapsed && 'lg:px-2',
+          )}
+        >
           <Button
             variant="ghost"
             size="icon"
@@ -100,7 +105,7 @@ export function AppShell({
       </aside>
 
       {/* Main content area */}
-      <div className={cn('transition-[padding] duration-normal ease-out print:pl-0', collapsed ? 'lg:pl-0' : 'lg:pl-60')}>
+      <div className={cn('transition-[padding] duration-normal ease-out print:pl-0', collapsed ? 'lg:pl-16' : 'lg:pl-60')}>
         <main
           className={cn(
             'p-3 sm:p-4 lg:p-6 print:p-0',
