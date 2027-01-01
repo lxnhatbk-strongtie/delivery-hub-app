@@ -87,7 +87,7 @@ export function useIssueComments({
     async (commentId: string, emoji: string) => {
       if (!issueKey) return
       const key = `${commentId}:${emoji}`
-      if (reactingKey === key) return
+      if (reactingKey?.startsWith(`${commentId}:`)) return
       setPickerCommentId(null)
       setReactingKey(key)
       try {
